@@ -26,6 +26,8 @@ import {
   type PesoLicor,
 } from '../../lib/conteos';
 import { CONFIG_MARGENES_DEFAULT, esConfigMargenes, margenLinea, type ConfigMargenes } from '../../utils/confiabilidad';
+import { ETIQUETA_ARTICULO, ETIQUETA_NIVEL, colorNivel, luzArticulo, luzNivel, type Luz } from '../../utils/semaforo';
+import { Semaforo, SemaforoTriple } from '../Semaforo';
 import { CalculadoraLicor } from './CalculadoraLicor';
 import { EstadoChip } from './EstadoChip';
 
@@ -33,7 +35,6 @@ const fmt = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 
 const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLocaleString('es-CO')}`;
 const hora = (s: string) => new Date(s).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (s: string) => Number(String(s).replace(',', '.'));
-const colorNivel = (n: number) => (n >= 95 ? '#2e7d32' : n >= 80 ? '#f9a825' : n >= 60 ? '#ef6c00' : '#d32f2f');
 
 /** Fila de conteo de un artículo (inventario abierto). */
 const FilaConteo: React.FC<{
@@ -41,11 +42,13 @@ const FilaConteo: React.FC<{
   contado: number | undefined;
   registros: DetalleConteo['registros'];
   teorico?: number;
+  /** Semáforo de la línea (solo con el teórico a la vista y algo contado). */
+  luz?: Luz;
   conCalculadora: boolean;
   onSumar: (cantidad: number) => Promise<void>;
   onCalculadora: () => void;
   onBorrar: (id: number) => Promise<void>;
-}> = ({ item, contado, registros, teorico, conCalculadora, onSumar, onCalculadora, onBorrar }) => {
+}> = ({ item, contado, registros, teorico, luz, conCalculadora, onSumar, onCalculadora, onBorrar }) => {
   const [valor, setValor] = useState('');
   const [abierto, setAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -91,6 +94,7 @@ const FilaConteo: React.FC<{
             <span className="block text-sm tabular-nums text-text-main">{fmt(teorico)}</span>
           </span>
         )}
+        {luz && <Semaforo luz={luz} soloPunto etiqueta={ETIQUETA_ARTICULO[luz]} />}
         <span className="w-24 text-right text-[11px] text-text-secondary">
           Contado
           <span className={`block text-sm font-bold tabular-nums ${contado === undefined ? 'text-text-muted' : 'text-tinta-2'}`}>
@@ -316,6 +320,13 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
   const nivel = evaluadas.length ? (1 - conDif.length / evaluadas.length) * 100 : 0;
   const faltante = conDif.filter((x) => x.fuera < 0).reduce((s, x) => s + x.valorFuera, 0);
   const sobrante = conDif.filter((x) => x.fuera > 0).reduce((s, x) => s + x.valorFuera, 0);
+  const cuentaLuz: Record<Luz, number> = { verde: 0, amarillo: 0, rojo: 0 };
+  const luzPorItem = new Map<number, Luz>();
+  evaluadas.forEach((x) => {
+    const l = luzArticulo(x.fuera);
+    cuentaLuz[l]++;
+    luzPorItem.set(x.i.id, l);
+  });
   const tablaNovedades = (verTodos ? evaluadas : conDif).sort((a, b) => Math.abs(b.valorFuera) - Math.abs(a.valorFuera) || Math.abs(b.fuera) - Math.abs(a.fuera));
 
   const descargar = () => {
@@ -332,7 +343,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
         ...(d.teorico.size ? { Teórico: d.teorico.get(i.id) ?? 0 } : {}),
         Contado: contado.get(i.id) ?? 0,
         ...(d.teorico.size
-          ? { Diferencia: e?.dif ?? 0, Margen: e?.margen ?? 0, 'Fuera del margen': e?.fuera ?? 0, 'Costo fuera del margen': Math.round(e?.valorFuera ?? 0) }
+          ? { Semáforo: e ? ETIQUETA_ARTICULO[luzArticulo(e.fuera)] : '', Diferencia: e?.dif ?? 0, Margen: e?.margen ?? 0, 'Fuera del margen': e?.fuera ?? 0, 'Costo fuera del margen': Math.round(e?.valorFuera ?? 0) }
           : {}),
       };
     });
@@ -415,9 +426,11 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: k.c }}>
                   {k.t}
                 </p>
-                <p className="mt-1 text-[22px] font-bold tabular-nums" style={{ color: k.c }}>
+                <p className="mt-1 flex items-center gap-2 text-[22px] font-bold tabular-nums" style={{ color: k.c }}>
                   {k.v}
+                  {k.t === 'Nivel de confiabilidad' && <SemaforoTriple luz={luzNivel(nivel)} />}
                 </p>
+                {k.t === 'Nivel de confiabilidad' && <p className="text-[11px] font-medium" style={{ color: k.c }}>{ETIQUETA_NIVEL[luzNivel(nivel)]}</p>}
               </div>
             ))}
           </div>
@@ -430,14 +443,21 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 <input type="checkbox" checked={verTodos} onChange={(e) => setVerTodos(e.target.checked)} /> Ver también los que cuadran
               </label>
             </div>
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              {(['verde', 'amarillo', 'rojo'] as Luz[]).map((l) => (
+                <Semaforo key={l} luz={l} etiqueta={`${ETIQUETA_ARTICULO[l]}: ${cuentaLuz[l]}`} />
+              ))}
+              <span className="text-text-secondary">· Rojo se cobra; amarillo es sobrante a revisar.</span>
+            </div>
             <p className="mb-3 text-xs text-text-secondary">
               Inventario cerrado: no se puede modificar. Ya está en el Cruce como el documento "APP / {id}". Diferencia = contado − teórico;
-              solo cuenta como novedad lo que se sale del margen (unidades y copas sin margen, onzas ±2, gramos 2,5%).
+              solo cuenta como novedad lo que se sale del margen: unidades y copas exactas, onzas máximo 2 por encima o 2 por debajo, gramos 2,5% del teórico.
             </p>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs">
+                    <th className="px-2 py-1.5">Semáforo</th>
                     <th className="px-2 py-1.5">Artículo</th>
                     <th className="px-2 py-1.5 text-right">Teórico</th>
                     <th className="px-2 py-1.5 text-right">Contado</th>
@@ -452,17 +472,20 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                   {tablaNovedades.map((x) => (
                     <tr key={x.i.id} className="border-b border-linea">
                       <td className="px-2 py-1.5">
+                        <Semaforo luz={luzArticulo(x.fuera)} etiqueta={ETIQUETA_ARTICULO[luzArticulo(x.fuera)]} />
+                      </td>
+                      <td className="px-2 py-1.5">
                         {x.i.articulo}
                         <span className="block text-[11px] text-text-secondary">{x.i.subarticulo}</span>
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{fmt(x.teo)}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{fmt(x.fis)}</td>
                       <td className={`px-2 py-1.5 text-right tabular-nums ${x.dif < 0 ? 'text-[#d32f2f]' : x.dif > 0 ? 'text-[#2e7d32]' : ''}`}>{fmt(x.dif)}</td>
-                      <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{x.margen ? `±${fmt(x.margen)}` : 'Sin margen'}</td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{x.margen ? `±${fmt(x.margen)}` : 'Exacto'}</td>
                       <td className={`px-2 py-1.5 text-right font-bold tabular-nums ${x.fuera < 0 ? 'text-[#d32f2f]' : x.fuera > 0 ? 'text-[#2e7d32]' : 'text-text-secondary'}`}>
                         {x.fuera ? fmt(x.fuera) : 'OK'}
                       </td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{x.valorFuera ? pesos(x.valorFuera) : '—'}</td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{x.valorFuera ? pesos(x.valorFuera) : '—'}</td>
                       <td className="px-2 py-1.5">
                         {x.alerta && <span className="rounded-full bg-[#fff3e0] px-2 py-0.5 text-[10px] font-medium whitespace-nowrap text-[#a84300]">{x.alerta}</span>}
                       </td>
@@ -536,6 +559,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 contado={contado.get(i.id)}
                 registros={regsPorItem.get(i.id) ?? []}
                 teorico={verTeorico ? d.teorico.get(i.id) ?? 0 : undefined}
+                luz={verTeorico && contado.has(i.id) ? luzPorItem.get(i.id) : undefined}
                 conCalculadora={puedeContar && conCalc(i)}
                 onSumar={async (n) => {
                   await sumarConteo(i.id, n);
