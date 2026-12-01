@@ -3,20 +3,24 @@
  * stock de HioPOS, entrar a contar / ver novedades y los pesos de botellas.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, FileUp, Loader2, Plus, Scale, Trash2 } from 'lucide-react';
+import { ClipboardList, FileUp, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
 import { useRol } from '../AuthGate';
 import {
   abrirConteo,
   eliminarConteo,
+  filtrarCiclico,
   filtrarPorSede,
+  leerCiclicos,
   leerStockHioPOS,
   listarConteos,
+  marcaDeSede,
   misSedes,
   type ConteoResumen,
   type FilaStock,
 } from '../../lib/conteos';
 import { ConteoDetalle } from './ConteoDetalle';
 import { PesosBotellas } from './PesosBotellas';
+import { BaseInventarios } from './BaseInventarios';
 import { EstadoChip } from './EstadoChip';
 
 const hoyBogota = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
@@ -34,6 +38,11 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
   const [nombre, setNombre] = useState('');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [filas, setFilas] = useState<FilaStock[] | null>(null);
+  const [tipo, setTipo] = useState<'COMPLETO' | 'CICLICO'>('CICLICO');
+  const [ciclicos, setCiclicos] = useState<Awaited<ReturnType<typeof leerCiclicos>> | null>(null);
+  useEffect(() => {
+    leerCiclicos().then(setCiclicos).catch(() => setCiclicos(new Map()));
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -49,15 +58,24 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
     }
   };
 
-  // Artículos de la sede elegida (si el archivo trae varios almacenes).
+  const marca = sede && ciclicos ? marcaDeSede(sede, [...ciclicos.keys()]) : null;
+  const listaCiclico = marca ? ciclicos?.get(marca) ?? [] : [];
+
+  // Artículos de la sede elegida (si el archivo trae varios almacenes) y, en el cíclico, solo los de la lista.
   const filasSede = useMemo(() => {
     if (!filas || !sede) return null;
     try {
-      return filtrarPorSede(filas, sede);
+      const deSede = filtrarPorSede(filas, sede);
+      if (tipo === 'COMPLETO') return deSede;
+      if (!listaCiclico.length) return new Error(`No hay lista de inventario cíclico para ${sede}. Pide al administrador que la suba en "Base y cíclicos".`);
+      const r = filtrarCiclico(deSede, listaCiclico);
+      if (!r.length) return new Error('Ningún producto del archivo está en la lista del cíclico.');
+      return r;
     } catch (e) {
       return e as Error;
     }
-  }, [filas, sede]);
+  }, [filas, sede, tipo, listaCiclico]);
+  const faltanEnArchivo = tipo === 'CICLICO' && filasSede && !(filasSede instanceof Error) ? listaCiclico.length - filasSede.length : 0;
 
   const abrir = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,7 +83,7 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
     setOcupado(true);
     setError(null);
     try {
-      onAbierto(await abrirConteo(sede, fecha, nombre.trim(), archivo.name, filasSede));
+      onAbierto(await abrirConteo(sede, fecha, nombre.trim(), archivo.name, filasSede, tipo));
     } catch (er) {
       setError((er as Error).message);
     } finally {
@@ -77,6 +95,30 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
   return (
     <form onSubmit={abrir} className="space-y-4 rounded border border-linea bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.06)]" style={{ borderTop: '4px solid #1976d2' }}>
       <h3 className="text-[16px] font-medium text-tinta">Abrir inventario</h3>
+      <div className="inline-flex overflow-hidden rounded-sm border border-linea text-sm" role="radiogroup" aria-label="Tipo de inventario">
+        {(
+          [
+            ['CICLICO', 'Cíclico semanal'],
+            ['COMPLETO', 'Completo'],
+          ] as const
+        ).map(([v, t]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={tipo === v}
+            onClick={() => setTipo(v)}
+            className={`h-9 px-4 ${tipo === v ? 'bg-marca font-medium text-white' : 'bg-white text-text-secondary hover:bg-fondo'}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <p className="-mt-2 text-xs text-text-secondary">
+        {tipo === 'CICLICO'
+          ? `Solo se cuentan los productos de la lista cíclica${marca ? ` de ${marca} (${listaCiclico.length} productos)` : ''}. Puedes subir el stock completo de HioPOS: la app deja solo los de la lista.`
+          : 'Se cuentan todos los productos del stock de HioPOS.'}
+      </p>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <label className="text-xs text-text-secondary">
           Sede
@@ -109,9 +151,10 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
       {filasSede instanceof Error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{filasSede.message}</p>}
       {filasSede && !(filasSede instanceof Error) && (
         <p className="rounded-sm bg-[#e8f5e9] px-3 py-2 text-sm text-[#1b5e20]">
-          {filasSede.length} artículos leídos para {sede}
-          {filasSede[0]?.fecha ? ` (stock del ${fechaLarga(filasSede[0].fecha)}, el más reciente del archivo)` : ''}. La sede los
-          contará sin ver el teórico; al cerrar verá sus novedades.
+          {filasSede.length} artículos {tipo === 'CICLICO' ? 'del cíclico ' : ''}para {sede}
+          {filasSede[0]?.fecha ? ` (stock del ${fechaLarga(filasSede[0].fecha)}, el más reciente del archivo)` : ''}. Bar y Cocina
+          cuentan cada uno lo suyo y ven el semáforo de cada producto apenas lo cuentan.
+          {faltanEnArchivo > 0 && ` Ojo: ${faltanEnArchivo} productos de la lista no vienen en el archivo.`}
         </p>
       )}
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
@@ -132,7 +175,7 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
   );
 };
 
-type Vista = { tipo: 'lista' } | { tipo: 'conteo'; id: number } | { tipo: 'pesos' };
+type Vista = { tipo: 'lista' } | { tipo: 'conteo'; id: number } | { tipo: 'pesos' } | { tipo: 'base' };
 
 export const ModuloInventarios: React.FC = () => {
   const rol = useRol();
@@ -173,6 +216,7 @@ export const ModuloInventarios: React.FC = () => {
       />
     );
   if (vista.tipo === 'pesos') return <PesosBotellas onVolver={() => setVista({ tipo: 'lista' })} />;
+  if (vista.tipo === 'base') return <BaseInventarios onVolver={() => setVista({ tipo: 'lista' })} />;
 
   return (
     <div className="space-y-5">
@@ -180,11 +224,27 @@ export const ModuloInventarios: React.FC = () => {
         <div>
           <h2 className="text-[19px] font-medium text-tinta">Inventarios por sede</h2>
           <p className="text-xs text-text-secondary">
-            Cada sede cuenta aquí su inventario. Los conteos se suman, el teórico no se ve mientras se cuenta y al cerrar
-            queda bloqueado y pasa al Cruce.
+            Cada sede cuenta aquí su inventario (cíclico semanal o completo). Bar y Cocina cuentan cada uno lo suyo, los
+            conteos se suman y el semáforo sale apenas se cuenta cada producto. Al cerrar queda bloqueado y pasa al Cruce.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {(rol === 'admin' || rol === 'editor') && (
+            <button
+              onClick={() => setVista({ tipo: 'base' })}
+              className="flex h-9 items-center gap-2 rounded-sm border border-marca bg-white px-3 text-sm font-medium text-marca hover:bg-marca-suave"
+            >
+              <Settings2 className="h-4 w-4" /> Base y cíclicos
+            </button>
+          )}
+          <button
+            onClick={cargar}
+            title="Actualizar"
+            aria-label="Actualizar lista"
+            className="flex h-9 items-center rounded-sm border border-linea bg-white px-2.5 text-text-secondary hover:text-text-main"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
           <button
             onClick={() => setVista({ tipo: 'pesos' })}
             className="flex h-9 items-center gap-2 rounded-sm border border-marca bg-white px-3 text-sm font-medium text-marca hover:bg-marca-suave"
@@ -256,7 +316,12 @@ export const ModuloInventarios: React.FC = () => {
                     <tr key={c.id} className="border-b border-linea">
                       <td className="px-3 py-2 whitespace-nowrap">{fechaLarga(c.fecha)}</td>
                       <td className="px-3 py-2">{c.sede}</td>
-                      <td className="px-3 py-2 text-text-secondary">{c.nombre || `Inventario #${c.id}`}</td>
+                      <td className="px-3 py-2 text-text-secondary">
+                        {c.nombre || `Inventario #${c.id}`}
+                        {c.tipo === 'CICLICO' && (
+                          <span className="ml-2 rounded-full bg-[#ede7f6] px-2 py-0.5 text-[10px] font-medium text-[#4527a0]">Cíclico</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <EstadoChip estado={c.estado} />
                         {c.estado === 'CERRADO' && c.cerrado_por && (

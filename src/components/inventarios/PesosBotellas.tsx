@@ -1,11 +1,54 @@
 /**
- * Pesos de botellas para la calculadora de licores: peso vacía, peso llena y
- * mililitros por licor. Todos los ven; administrador y editor los editan.
+ * Pesos de botellas para la calculadora de licores. Basta el peso de la botella
+ * vacía (1 g de licor = 1 ml); el peso llena y los ml son opcionales. Todos los
+ * ven; administrador y editor los editan o suben el archivo completo.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Loader2, Save, Search, Trash2 } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { ArrowLeft, Loader2, Save, Search, Trash2, Upload } from 'lucide-react';
 import { useRol } from '../AuthGate';
-import { borrarPeso, buscarCatalogo, guardarPeso, leerPesos, ML_POR_ONZA, type PesoLicor } from '../../lib/conteos';
+import { borrarPeso, buscarCatalogo, contenidoBotella, guardarPeso, guardarPesos, leerPesos, ML_POR_ONZA, type PesoLicor } from '../../lib/conteos';
+import { parsearCSV, sinTildes } from '../../lib/subirInventario';
+
+/** Lee el archivo de pesos: columnas Referencia/Licor, Unidad de medida (opcional), Peso vacío, y opcionales Peso lleno y ml. */
+async function leerArchivoPesos(file: File): Promise<PesoLicor[]> {
+  let m: unknown[][];
+  if (/\.csv$|\.txt$/i.test(file.name)) m = parsearCSV((await file.text()).replace(/^\uFEFF/, ''));
+  else {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    m = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  }
+  const iEnc = m.findIndex((f) => f.some((c) => /peso vac/.test(sinTildes(String(c ?? '')))));
+  if (iEnc < 0) throw new Error('No encontré la columna "Peso vacío".');
+  const enc = m[iEnc].map((c) => sinTildes(String(c ?? '')));
+  const col = (re: RegExp) => enc.findIndex((c) => re.test(c));
+  const iArt = col(/^(referencia|licor|articulo|descripcion)$/);
+  const iVac = col(/peso vac/);
+  const iLle = col(/peso llen/);
+  const iMl = col(/^(ml|contenido|contenido ml|mililitros)$/);
+  const iUni = col(/unidad/);
+  if (iArt < 0) throw new Error('No encontré la columna del licor ("Referencia" o "Licor").');
+  const n = (v: unknown) => {
+    const t = String(v ?? '').trim();
+    const x = typeof v === 'number' ? v : Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+    return Number.isFinite(x) && x > 0 ? x : null;
+  };
+  const porNombre = new Map<string, PesoLicor>();
+  for (const f of m.slice(iEnc + 1)) {
+    const articulo = String(f[iArt] ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const vac = n(f[iVac]);
+    if (!articulo || !vac) continue;
+    const lle = iLle >= 0 ? n(f[iLle]) : null;
+    porNombre.set(articulo, {
+      articulo,
+      peso_vacio_g: vac,
+      peso_lleno_g: lle && lle > vac ? lle : null,
+      contenido_ml: iMl >= 0 ? n(f[iMl]) : null,
+      unidad: iUni >= 0 ? String(f[iUni] ?? '').trim().toUpperCase() || null : null,
+    });
+  }
+  return [...porNombre.values()];
+}
 
 const fmt = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 
@@ -47,10 +90,16 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
     e.preventDefault();
     setError(null);
     setAviso(null);
-    const p = { articulo: nuevo.articulo.trim().toUpperCase(), peso_vacio_g: n(nuevo.vacio), peso_lleno_g: n(nuevo.lleno), contenido_ml: n(nuevo.ml) };
+    const p: PesoLicor = {
+      articulo: nuevo.articulo.trim().toUpperCase(),
+      peso_vacio_g: n(nuevo.vacio),
+      peso_lleno_g: nuevo.lleno.trim() ? n(nuevo.lleno) : null,
+      contenido_ml: nuevo.ml.trim() ? n(nuevo.ml) : null,
+    };
     if (!p.articulo) return setError('Escribe el licor.');
-    if (!(p.peso_vacio_g > 0) || !(p.peso_lleno_g > p.peso_vacio_g) || !(p.contenido_ml > 0))
-      return setError('Revisa los datos: la botella llena debe pesar más que la vacía y los mililitros deben ser mayores que 0.');
+    if (!(p.peso_vacio_g > 0)) return setError('Escribe el peso de la botella vacía en gramos.');
+    if (p.peso_lleno_g !== null && !(p.peso_lleno_g > p.peso_vacio_g)) return setError('La botella llena debe pesar más que la vacía (o deja ese campo vacío).');
+    if (p.contenido_ml !== null && !(p.contenido_ml > 0)) return setError('Los mililitros deben ser mayores que 0 (o deja ese campo vacío).');
     try {
       await guardarPeso(p);
       setNuevo({ articulo: '', vacio: '', lleno: '', ml: '' });
@@ -58,6 +107,25 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
       cargar();
     } catch (er) {
       setError((er as Error).message);
+    }
+  };
+
+  const [subiendo, setSubiendo] = useState(false);
+  const subirArchivo = async (f: File | undefined) => {
+    if (!f) return;
+    setError(null);
+    setAviso(null);
+    setSubiendo(true);
+    try {
+      const lista = await leerArchivoPesos(f);
+      if (!lista.length) throw new Error('El archivo no trae licores con peso vacío.');
+      await guardarPesos(lista);
+      setAviso(`Listo: ${lista.length} licores guardados desde "${f.name}".`);
+      cargar();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSubiendo(false);
     }
   };
 
@@ -71,11 +139,20 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
         <div>
           <h2 className="text-[19px] font-medium text-tinta">Pesos de botellas</h2>
           <p className="text-xs text-text-secondary">
-            Con estos datos la calculadora resta el envase y convierte a onzas: (peso − vacía) ÷ (llena − vacía) × ml ÷ 29,57.
+            La calculadora resta el peso de la botella vacía: 1 g de licor = 1 ml; onzas = ml ÷ 29,57; copas = ml ÷ 150. Si además está el peso llena, el cálculo es exacto.
           </p>
         </div>
       </div>
 
+      {editable && (
+        <label className="flex cursor-pointer items-center gap-3 rounded border border-dashed border-marca bg-marca-suave/40 p-4 text-sm text-tinta">
+          {subiendo ? <Loader2 className="h-5 w-5 animate-spin text-marca" /> : <Upload className="h-5 w-5 text-marca" />}
+          <span>
+            <b>Subir archivo de pesos</b> (Excel o CSV con Referencia, Unidad de medida y Peso vacío). Actualiza los que ya existen.
+          </span>
+          <input type="file" accept=".xlsx,.xls,.csv,.txt" className="hidden" onChange={(e) => subirArchivo(e.target.files?.[0])} />
+        </label>
+      )}
       {editable && (
         <form onSubmit={guardarNuevo} className="space-y-2 rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
           <p className="text-sm font-medium text-tinta">Agregar o actualizar un licor</p>
@@ -90,15 +167,15 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
               </datalist>
             </label>
             <label className="text-xs text-text-secondary">
-              Vacía (g)
+              Vacía (g) *
               <input inputMode="decimal" value={nuevo.vacio} onChange={(e) => setNuevo({ ...nuevo, vacio: e.target.value })} className={`mt-1 block w-24 ${campo}`} />
             </label>
             <label className="text-xs text-text-secondary">
-              Llena (g)
+              Llena (g), opcional
               <input inputMode="decimal" value={nuevo.lleno} onChange={(e) => setNuevo({ ...nuevo, lleno: e.target.value })} className={`mt-1 block w-24 ${campo}`} />
             </label>
             <label className="text-xs text-text-secondary">
-              Contenido (ml)
+              Ml, opcional
               <input inputMode="decimal" value={nuevo.ml} onChange={(e) => setNuevo({ ...nuevo, ml: e.target.value })} className={`mt-1 block w-24 ${campo}`} />
             </label>
             <button type="submit" className="flex h-9 items-center gap-1.5 rounded-sm bg-marca px-4 text-sm font-medium text-white hover:bg-marca-hover">
@@ -106,7 +183,7 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
             </button>
           </div>
           <p className="text-[11px] text-text-secondary">
-            Pesa la botella vacía con su tapa y una llena sin abrir. Si el licor ya existe, se actualiza.
+            Pesa la botella vacía con su tapa. Los ml se leen del nombre si no los escribes. Si el licor ya existe, se actualiza.
           </p>
         </form>
       )}
@@ -133,7 +210,8 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
                 <th className="px-3 py-2">Licor</th>
                 <th className="px-3 py-2 text-right">Vacía (g)</th>
                 <th className="px-3 py-2 text-right">Llena (g)</th>
-                <th className="px-3 py-2 text-right">Contenido (ml)</th>
+                <th className="px-3 py-2">Unidad</th>
+                <th className="px-3 py-2 text-right">Ml</th>
                 <th className="px-3 py-2 text-right">Onzas por botella</th>
                 {editable && <th className="px-3 py-2" />}
               </tr>
@@ -143,13 +221,19 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
                 <tr key={p.articulo} className="border-b border-linea">
                   <td className="px-3 py-2">{p.articulo}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt(p.peso_vacio_g)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(p.peso_lleno_g)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(p.contenido_ml)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(p.contenido_ml / ML_POR_ONZA)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{p.peso_lleno_g ? fmt(p.peso_lleno_g) : '—'}</td>
+                  <td className="px-3 py-2 text-xs text-text-secondary">{p.unidad ?? ''}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {(() => {
+                      const c = contenidoBotella(p, p.articulo);
+                      return c ? (p.contenido_ml ? fmt(c) : <span title="Leído del nombre">{fmt(c)}*</span>) : '—';
+                    })()}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{(() => { const c = contenidoBotella(p, p.articulo); return c ? fmt(c / ML_POR_ONZA) : '—'; })()}</td>
                   {editable && (
                     <td className="px-3 py-2 text-right">
                       <button
-                        onClick={() => setNuevo({ articulo: p.articulo, vacio: String(p.peso_vacio_g), lleno: String(p.peso_lleno_g), ml: String(p.contenido_ml) })}
+                        onClick={() => setNuevo({ articulo: p.articulo, vacio: String(p.peso_vacio_g), lleno: p.peso_lleno_g ? String(p.peso_lleno_g) : '', ml: p.contenido_ml ? String(p.contenido_ml) : '' })}
                         className="mr-2 text-xs text-marca hover:underline"
                       >
                         Editar
