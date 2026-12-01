@@ -13,11 +13,10 @@ import { ArticleSummary, InventoryMovement } from '../types';
  * Calcula el margen de error permitido según la unidad de medida y el contexto.
  */
 /**
- * Base mínima (en gramos) para calcular el margen del 2.5%.
- * Evita que teóricos en cero o negativos (herencia de ajustes del ERP)
- * colapsen el margen a ~0 y disparen falsos "fuera de tolerancia".
+ * Base mínima (en gramos) para el margen en %. En 0 por decisión de negocio
+ * (01/12/2026): el margen de gramos es exactamente 2.5% del teórico, sin piso.
  */
-export const BASE_MINIMA_GRAMOS = 100;
+export const BASE_MINIMA_GRAMOS = 0;
 
 // ─────────────────── CONFIGURACIÓN DE MÁRGENES (editable) ───────────────────
 
@@ -39,7 +38,7 @@ export type ConfigMargenes = Record<UnidadMargen, ReglaMargen>;
  * Configuración de Cobro; la app puede recalcular todo con otra config):
  *   UNIDADES y COPAS: sin margen (lo contable se cuenta exacto)
  *   ONZAS: ±2 (decisión de negocio 11/11/2026; antes ±3)
- *   GRAMOS: 2.5% del teórico, con piso BASE_MINIMA_GRAMOS
+ *   GRAMOS: exactamente 2.5% del teórico (sin piso)
  * La configuración vigente para todos se guarda en Supabase
  * (`cruce_configuracion.margenes`) y la usan el cobro y la confiabilidad.
  */
@@ -101,12 +100,12 @@ export const calcularMargenError = (
   item: Partial<ArticleSummary>,
   config: ConfigMargenes = CONFIG_MARGENES_DEFAULT
 ) => {
-  // Se toma |teórico| con un piso mínimo en modo %: los teóricos ≤ 0 no anulan el margen.
+  // Se toma |teórico| (en modo % el margen es exactamente ese % del teórico).
   const baseConsumo = Math.abs(item.stockEsperado || 0);
   const regla = config[unidadDeMargen(item.subarticulo)];
   if (!regla) return 0;
   if (regla.modo === 'PORCENTAJE') {
-    return (Math.max(baseConsumo, BASE_MINIMA_GRAMOS) * regla.valor) / 100;
+    return (baseConsumo * regla.valor) / 100;
   }
   return Math.max(0, regla.valor);
 };
