@@ -1,0 +1,392 @@
+/**
+ * Módulo de Inventarios: cada sede cuenta su inventario en la app.
+ *
+ * Flujo:
+ *  1. Se ABRE el inventario subiendo el stock de HioPOS a la fecha (el teórico).
+ *  2. La sede CUENTA a ciegas (no ve el teórico): cada conteo se SUMA a lo ya
+ *     contado (bodega + barra, varias botellas, etc.). Los licores se pueden
+ *     contar pesando la botella con la calculadora.
+ *  3. Al CERRAR queda bloqueado, la sede ve sus novedades y el inventario pasa
+ *     al Cruce como un documento "APP / n" (entra a confiabilidad y cobros).
+ *  4. Solo el administrador puede reabrirlo.
+ * Todas las reglas (permisos por sede, bloqueo al cerrar, teórico oculto) viven
+ * en la base (funciones cruce_conteo_* y RLS); esta capa solo las llama.
+ */
+import * as XLSX from 'xlsx';
+import { supabase } from './supabase';
+import { aNumero, leerArchivoInventario, parsearCSV, sinTildes, type Formato } from './subirInventario';
+
+export interface ConteoResumen {
+  id: number;
+  sede: string;
+  fecha: string;
+  nombre: string;
+  estado: 'ABIERTO' | 'CERRADO';
+  creado_por: string;
+  creado_en: string;
+  cerrado_por: string | null;
+  cerrado_en: string | null;
+  reabierto_por: string | null;
+  reabierto_en: string | null;
+  articulos: number;
+  contados: number;
+}
+
+export interface ItemConteo {
+  id: number;
+  codigo: string | null;
+  articulo: string;
+  subarticulo: string | null;
+  familia: string | null;
+  subfamilia: string | null;
+  centro_costos: string | null;
+  costo_unitario: number;
+  agregado: boolean;
+}
+
+export interface RegistroConteo {
+  id: number;
+  item_id: number;
+  cantidad: number;
+  detalle: Record<string, unknown> | null;
+  registrado_por: string;
+  registrado_en: string;
+}
+
+export interface PesoLicor {
+  articulo: string;
+  peso_vacio_g: number;
+  peso_lleno_g: number;
+  contenido_ml: number;
+}
+
+/** Fila del stock de HioPOS lista para abrir el inventario. */
+export interface FilaStock {
+  articulo: string;
+  codigo: string | null;
+  subarticulo: string | null;
+  familia: string | null;
+  subfamilia: string | null;
+  centro_costos: string | null;
+  proveedor: string | null;
+  costo_unitario: number;
+  teorico: number;
+  almacen: string | null;
+  /** Fecha del stock cuando el archivo la trae (informe de inventario de HioPOS). */
+  fecha?: string;
+}
+
+const err = (e: { message: string } | null) => {
+  if (e) throw new Error(e.message);
+};
+
+// ---------- Lectura del stock de HioPOS ----------
+
+/** Encabezado normalizado → campo. Acepta el informe de stock y el de inventario de HioPOS. */
+const SINONIMOS: [keyof FilaStock | 'ignorar', string[]][] = [
+  ['articulo', ['articulo', 'art culo', 'descripcion', 'descripci n', 'producto', 'nombre articulo', 'nombre']],
+  ['codigo', ['cod barras', 'c d barras', 'codigo', 'c digo', 'referencia', 'ref', 'codigo de barras']],
+  ['subarticulo', ['subarticulo', 'subart culo', 'unidad', 'unidad de medida', 'formato', 'um']],
+  ['familia', ['familia']],
+  ['subfamilia', ['subfamilia']],
+  ['centro_costos', ['centro de costos', 'centro de costo', 'centro costos', 'cc']],
+  ['proveedor', ['proveedor']],
+  ['costo_unitario', ['coste linea', 'coste l nea', 'coste', 'costo', 'coste medio', 'costo unitario', 'coste unitario', 'ultimo coste', 'precio coste']],
+  ['teorico', ['stock a fecha', 'stock fecha', 'stock', 'stock actual', 'stock teorico', 'existencias', 'existencia', 'cantidad']],
+  ['almacen', ['almacen', 'almac n', 'sede', 'bodega']],
+];
+const CAMPO_DE = new Map<string, keyof FilaStock>();
+for (const [campo, nombres] of SINONIMOS) for (const n of nombres) if (campo !== 'ignorar') CAMPO_DE.set(n, campo);
+
+const texto = (v: unknown) => {
+  const s = String(v ?? '').trim();
+  return s || null;
+};
+
+/** Detecta si los números vienen en formato colombiano (1.234,5) o internacional (1,234.5). */
+const detectarFormato = (valores: unknown[]): Formato => {
+  let co = 0;
+  let int = 0;
+  for (const v of valores) {
+    if (typeof v === 'number') continue;
+    const s = String(v ?? '').trim();
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s) || /^-?\d+,\d+$/.test(s)) co++;
+    else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) || /^-?\d+\.\d{1,2}$/.test(s) || /^-?\d+\.\d{4,}$/.test(s)) int++;
+  }
+  return int > co ? 'INT' : 'CO';
+};
+
+const matrizAFilas = (matriz: unknown[][], esTexto: boolean): FilaStock[] => {
+  // El encabezado es la primera fila que tenga la columna del artículo.
+  const iEnc = matriz.findIndex((f) => f.some((c) => CAMPO_DE.get(sinTildes(String(c ?? ''))) === 'articulo'));
+  if (iEnc < 0) throw new Error('No encontré la columna del artículo en el archivo (Artículo / Descripción).');
+  const enc = (matriz[iEnc] as unknown[]).map((h) => CAMPO_DE.get(sinTildes(String(h ?? ''))));
+  // Si una columna aparece dos veces (ej. "Stock" y "Stock a Fecha") gana la primera.
+  const usados = new Set<string>();
+  const cols = enc.map((c) => (c && !usados.has(c) ? (usados.add(c), c) : undefined));
+  if (!cols.includes('teorico')) throw new Error('No encontré la columna del stock (Stock a Fecha / Stock / Existencias).');
+  const crudas = matriz.slice(iEnc + 1).map((f) => {
+    const o: Record<string, unknown> = {};
+    cols.forEach((c, i) => {
+      if (c) o[c] = (f as unknown[])[i];
+    });
+    return o;
+  });
+  const formato: Formato = esTexto ? detectarFormato(crudas.flatMap((o) => [o.teorico, o.costo_unitario])) : 'INT';
+  const filas = crudas
+    .filter((o) => texto(o.articulo))
+    .map((o) => ({
+      articulo: texto(o.articulo)!,
+      codigo: texto(o.codigo),
+      subarticulo: texto(o.subarticulo),
+      familia: texto(o.familia),
+      subfamilia: texto(o.subfamilia),
+      centro_costos: texto(o.centro_costos),
+      proveedor: texto(o.proveedor),
+      costo_unitario: aNumero(o.costo_unitario, formato) || 0,
+      teorico: aNumero(o.teorico, formato),
+      almacen: texto(o.almacen),
+    }));
+  const malas = filas.filter((f) => !Number.isFinite(f.teorico));
+  if (malas.length) throw new Error(`${malas.length} filas tienen el stock con un número inválido (ej.: ${malas[0].articulo}).`);
+  // Fila de totales sin artículo real
+  return filas.filter((f) => !/^total/i.test(f.articulo));
+};
+
+/**
+ * Lee el stock de HioPOS (CSV o Excel). Sirve el informe de stock por almacén y
+ * también el informe de inventario de 13 columnas (toma el "Stock a Fecha").
+ */
+export async function leerStockHioPOS(file: File): Promise<FilaStock[]> {
+  // 1) ¿Es el informe de inventario de 13 columnas? (validado por el lector del Cruce)
+  try {
+    const todas = await leerArchivoInventario(file);
+    if (todas.length) {
+      // Si trae varios inventarios de un almacén, vale solo el más reciente
+      // (sumar fechas distintas duplicaría el teórico).
+      const ultima = new Map<string, string>();
+      for (const l of todas) if ((ultima.get(l.almacen) ?? '') < l.fecha) ultima.set(l.almacen, l.fecha);
+      const lineas = todas.filter((l) => l.fecha === ultima.get(l.almacen));
+      return lineas.map((l) => ({
+        fecha: l.fecha,
+        articulo: l.articulo,
+        codigo: l.codigo,
+        subarticulo: l.subarticulo,
+        familia: l.familia,
+        subfamilia: l.subfamilia,
+        centro_costos: l.centro_costos,
+        proveedor: l.proveedor,
+        costo_unitario: l.costo_unitario,
+        teorico: l.stock_fecha,
+        almacen: l.almacen,
+      }));
+    }
+  } catch {
+    /* no es ese formato: se lee como informe de stock */
+  }
+  // 2) Informe de stock genérico
+  if (/\.csv$|\.txt$/i.test(file.name)) {
+    return matrizAFilas(parsearCSV((await file.text()).replace(/^﻿/, '')), true);
+  }
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+  const hoja = wb.SheetNames[0];
+  if (!hoja) throw new Error('El Excel no tiene hojas.');
+  return matrizAFilas(XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[hoja], { header: 1, raw: true, defval: '' }), false);
+}
+
+/** Si el archivo trae varios almacenes, deja solo el de la sede. */
+export const filtrarPorSede = (filas: FilaStock[], sede: string) => {
+  const almacenes = [...new Set(filas.map((f) => f.almacen).filter(Boolean))] as string[];
+  if (!almacenes.length) return filas;
+  const norm = sinTildes(sede);
+  const mias = filas.filter((f) => f.almacen && sinTildes(f.almacen) === norm);
+  if (!mias.length) throw new Error(`El archivo no trae la sede ${sede}. Trae: ${almacenes.join(', ')}.`);
+  return mias;
+};
+
+// ---------- Operaciones ----------
+
+export async function listarConteos(): Promise<ConteoResumen[]> {
+  const { data, error } = await supabase.rpc('cruce_conteos_lista');
+  err(error);
+  return (data ?? []).map((c: ConteoResumen) => ({ ...c, articulos: Number(c.articulos), contados: Number(c.contados) }));
+}
+
+export async function misSedes(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('cruce_mis_sedes');
+  err(error);
+  return (data ?? []).map((x: { sede: string }) => x.sede);
+}
+
+export async function abrirConteo(sede: string, fecha: string, nombre: string, archivo: string, filas: FilaStock[]): Promise<number> {
+  const items = filas.map(({ almacen: _a, ...f }) => f);
+  const { data, error } = await supabase.rpc('cruce_conteo_abrir', {
+    p_sede: sede,
+    p_fecha: fecha,
+    p_nombre: nombre,
+    p_archivo: archivo,
+    p_items: items,
+  });
+  err(error);
+  return Number(data);
+}
+
+export interface DetalleConteo {
+  conteo: ConteoResumen;
+  items: ItemConteo[];
+  registros: RegistroConteo[];
+  /** Teórico por artículo: vacío mientras la sede cuenta (conteo ciego). */
+  teorico: Map<number, number>;
+}
+
+const todo = async <T,>(consulta: (desde: number, hasta: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) => {
+  const filas: T[] = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await consulta(desde, desde + 999);
+    err(error);
+    filas.push(...(data ?? []));
+    if (!data || data.length < 1000) return filas;
+  }
+};
+
+export async function leerDetalle(id: number): Promise<DetalleConteo> {
+  const lista = await listarConteos();
+  const conteo = lista.find((c) => c.id === id);
+  if (!conteo) throw new Error('El inventario no existe o no tienes acceso.');
+  const [items, registros] = await Promise.all([
+    todo<ItemConteo>((a, b) => supabase.from('cruce_conteo_items').select('*').eq('conteo_id', id).order('articulo').range(a, b)),
+    todo<RegistroConteo>((a, b) => supabase.from('cruce_conteo_registros').select('*').eq('conteo_id', id).order('id').range(a, b)),
+  ]);
+  const ids = items.map((i) => i.id);
+  const teorico = new Map<number, number>();
+  for (let k = 0; k < ids.length; k += 300) {
+    const { data, error } = await supabase.from('cruce_conteo_teorico').select('item_id, teorico').in('item_id', ids.slice(k, k + 300));
+    err(error);
+    for (const t of data ?? []) teorico.set(Number(t.item_id), Number(t.teorico));
+  }
+  return {
+    conteo,
+    items: items.map((i) => ({ ...i, costo_unitario: Number(i.costo_unitario) })),
+    registros: registros.map((r) => ({ ...r, cantidad: Number(r.cantidad) })),
+    teorico,
+  };
+}
+
+export async function sumarConteo(itemId: number, cantidad: number, detalle?: Record<string, unknown>) {
+  const { error } = await supabase.rpc('cruce_conteo_sumar', { p_item: itemId, p_cantidad: cantidad, p_detalle: detalle ?? null });
+  err(error);
+}
+
+export async function borrarRegistro(id: number) {
+  const { error } = await supabase.rpc('cruce_conteo_borrar_registro', { p_registro: id });
+  err(error);
+}
+
+export async function agregarArticulo(conteoId: number, a: { articulo: string; subarticulo: string; codigo?: string | null; familia?: string | null; subfamilia?: string | null; centro_costos?: string | null; costo_unitario?: number }) {
+  const { data, error } = await supabase.rpc('cruce_conteo_agregar_item', {
+    p_conteo: conteoId,
+    p_articulo: a.articulo,
+    p_subarticulo: a.subarticulo,
+    p_codigo: a.codigo ?? null,
+    p_familia: a.familia ?? null,
+    p_subfamilia: a.subfamilia ?? null,
+    p_centro_costos: a.centro_costos ?? null,
+    p_costo: a.costo_unitario ?? 0,
+  });
+  err(error);
+  return Number(data);
+}
+
+export async function buscarCatalogo(q: string) {
+  const { data, error } = await supabase.rpc('cruce_catalogo', { p_q: q });
+  err(error);
+  return (data ?? []) as { articulo: string; codigo: string | null; subarticulo: string | null; familia: string | null; subfamilia: string | null; centro_costos: string | null; costo_unitario: number }[];
+}
+
+export async function cerrarConteo(id: number) {
+  const { data, error } = await supabase.rpc('cruce_conteo_cerrar', { p_conteo: id });
+  err(error);
+  return data as { carga_id: number; filas: number };
+}
+
+export async function reabrirConteo(id: number) {
+  const { error } = await supabase.rpc('cruce_conteo_reabrir', { p_conteo: id });
+  err(error);
+}
+
+export async function eliminarConteo(id: number) {
+  const { error } = await supabase.rpc('cruce_conteo_eliminar', { p_conteo: id });
+  err(error);
+}
+
+// ---------- Pesos de botellas ----------
+
+export async function leerPesos(): Promise<Map<string, PesoLicor>> {
+  const { data, error } = await supabase.from('cruce_licores_peso').select('articulo, peso_vacio_g, peso_lleno_g, contenido_ml');
+  err(error);
+  return new Map(
+    (data ?? []).map((p) => [
+      p.articulo,
+      { articulo: p.articulo, peso_vacio_g: Number(p.peso_vacio_g), peso_lleno_g: Number(p.peso_lleno_g), contenido_ml: Number(p.contenido_ml) },
+    ])
+  );
+}
+
+export async function guardarPeso(p: PesoLicor) {
+  const { data: u } = await supabase.auth.getUser();
+  const { error } = await supabase.from('cruce_licores_peso').upsert(
+    { ...p, articulo: p.articulo.toUpperCase(), actualizado_por: u.user?.email?.toLowerCase(), updated_at: new Date().toISOString() },
+    { onConflict: 'articulo' }
+  );
+  err(error);
+}
+
+export async function borrarPeso(articulo: string) {
+  const { error } = await supabase.from('cruce_licores_peso').delete().eq('articulo', articulo.toUpperCase());
+  err(error);
+}
+
+// ---------- Calculadora de licores ----------
+
+export const ML_POR_ONZA = 29.5735;
+
+/** Unidad del artículo para la calculadora. */
+export const unidadCalc = (subarticulo: string | null): 'ONZA' | 'ML' | 'GRAMOS' | 'UNIDADES' | 'COPA' | 'OTRA' => {
+  const u = (subarticulo ?? '').toUpperCase();
+  if (u.includes('ONZ')) return 'ONZA';
+  if (u.includes('COPA')) return 'COPA';
+  if (/\bML\b|MILI/.test(u)) return 'ML';
+  if (u.includes('GRAM')) return 'GRAMOS';
+  if (u.includes('UNID')) return 'UNIDADES';
+  return 'OTRA';
+};
+
+/**
+ * Cantidad que queda en una botella abierta según su peso.
+ *   fracción = (peso actual − peso vacía) ÷ (peso llena − peso vacía)
+ *   onzas = fracción × mililitros ÷ 29,5735
+ * En UNIDADES devuelve la fracción de botella; en GRAMOS el peso neto.
+ */
+export function calcularBotella(peso: PesoLicor, pesoActual: number, unidad: ReturnType<typeof unidadCalc>) {
+  const neto = pesoActual - peso.peso_vacio_g;
+  const fraccion = Math.max(0, neto / (peso.peso_lleno_g - peso.peso_vacio_g));
+  const valor =
+    unidad === 'ONZA'
+      ? (fraccion * peso.contenido_ml) / ML_POR_ONZA
+      : unidad === 'ML'
+        ? fraccion * peso.contenido_ml
+        : unidad === 'GRAMOS'
+          ? Math.max(0, neto)
+          : fraccion;
+  return { neto, fraccion, valor: Math.round(valor * 100) / 100 };
+}
+
+/** Cantidad de una botella llena (cerrada) en la unidad del artículo. */
+export const botellaLlena = (peso: PesoLicor, unidad: ReturnType<typeof unidadCalc>) =>
+  unidad === 'ONZA'
+    ? Math.round((peso.contenido_ml / ML_POR_ONZA) * 100) / 100
+    : unidad === 'ML'
+      ? peso.contenido_ml
+      : unidad === 'GRAMOS'
+        ? peso.peso_lleno_g - peso.peso_vacio_g
+        : 1;

@@ -16,7 +16,7 @@ import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 import type { LineaInventario } from './inventariosSupabase';
 
-const sinTildes = (s: string) =>
+export const sinTildes = (s: string) =>
   s
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -55,9 +55,9 @@ const CAMPOS: Record<string, keyof LineaInventario> = {
 
 const NUMERICOS: (keyof LineaInventario)[] = ['costo_unitario', 'stock_fecha', 'variacion', 'stock_inventario'];
 
-type Formato = 'CO' | 'INT';
+export type Formato = 'CO' | 'INT';
 
-const aNumero = (v: unknown, formato: Formato): number => {
+export const aNumero = (v: unknown, formato: Formato): number => {
   if (typeof v === 'number') return v;
   let s = String(v ?? '').trim().replace(/\s/g, '');
   if (!s) return 0;
@@ -84,7 +84,7 @@ const aFecha = (v: unknown): string | null => {
 };
 
 /** Parte un texto CSV en filas (soporta comillas). */
-const parsearCSV = (texto: string): string[][] => {
+export const parsearCSV = (texto: string): string[][] => {
   const primera = texto.split(/\r?\n/, 1)[0];
   const sep = (primera.match(/;/g) || []).length >= (primera.match(/,/g) || []).length ? ';' : ',';
   const filas: string[][] = [];
