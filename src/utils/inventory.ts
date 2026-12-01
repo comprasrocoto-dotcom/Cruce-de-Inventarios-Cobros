@@ -366,6 +366,7 @@ export function parseNumeroRegional(raw: unknown): number {
  *   - "CONTEO** / N"  → CONTEO (serie actual)
  *   - "a / NNNN"      → CONTEO (serie histórica de inventario)
  *   - "INV** / N"     → CONTEO (series actuales: INVAR, INVRC…)
+ *   - "APP / N"       → CONTEO (inventario contado en el módulo de Inventarios)
  *   - otro            → OTRO  (documento no reconocido: no genera cobro)
  */
 export function clasificarDocumento(serie: string): 'CONTEO' | 'AJUSTE' | 'OTRO' {
@@ -375,6 +376,7 @@ export function clasificarDocumento(serie: string): 'CONTEO' | 'AJUSTE' | 'OTRO'
   // Series de inventario actuales de HioPOS:
   // INVAR (Arrebatao), INVRC (Rocoto)… — "INV" + letras de la marca.
   if (/^INV[A-Z]*\s*\//.test(s)) return 'CONTEO';
+  if (/^APP\s*\//.test(s)) return 'CONTEO';
   return 'OTRO';
 }
 
