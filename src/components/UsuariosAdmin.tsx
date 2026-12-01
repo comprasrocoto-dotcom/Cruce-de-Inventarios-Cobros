@@ -17,15 +17,37 @@ interface Usuario {
   tiene_cuenta: boolean;
   activo: boolean;
   ultimo_ingreso: string | null;
+  sedes?: string[];
 }
 
 const ROLES: { valor: string; texto: string; ayuda: string }[] = [
   { valor: 'lector', texto: 'Lector', ayuda: 'Solo consulta informes y novedades.' },
   { valor: 'editor', texto: 'Editor', ayuda: 'Además sube y borra inventarios.' },
   { valor: 'admin', texto: 'Administrador', ayuda: 'Todo, incluida la gestión de usuarios y tolerancias.' },
+  { valor: 'sede', texto: 'Sede', ayuda: 'Solo el módulo de Inventarios: cuenta los inventarios de sus sedes y ve sus novedades al cerrar.' },
 ];
 
-async function llamar<T = Record<string, unknown>>(body: Record<string, string>): Promise<T> {
+/** Casillas para elegir las sedes del rol Sede. */
+const ElegirSedes: React.FC<{ todas: string[]; valor: string[]; onChange: (v: string[]) => void }> = ({ todas, valor, onChange }) => (
+  <div className="flex flex-wrap gap-1.5">
+    {todas.map((s) => {
+      const on = valor.includes(s);
+      return (
+        <button
+          key={s}
+          type="button"
+          onClick={() => onChange(on ? valor.filter((x) => x !== s) : [...valor, s])}
+          aria-pressed={on}
+          className={`rounded-full border px-2.5 py-1 text-xs ${on ? 'border-marca bg-marca text-white' : 'border-linea bg-white text-text-secondary hover:bg-marca-suave'}`}
+        >
+          {s}
+        </button>
+      );
+    })}
+  </div>
+);
+
+async function llamar<T = Record<string, unknown>>(body: Record<string, string | string[]>): Promise<T> {
   const { data, error } = await supabase.functions.invoke('cruce-usuarios', { body });
   if (error) {
     let msg = error.message;
@@ -100,6 +122,10 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [enlace, setEnlace] = useState<{ email: string; enlace: string } | null>(null);
   const [confirmarQuitar, setConfirmarQuitar] = useState<string | null>(null);
+  const [todasSedes, setTodasSedes] = useState<string[]>([]);
+  const [sedesNuevo, setSedesNuevo] = useState<string[]>([]);
+  // Edición de sedes de un usuario: correo + borrador.
+  const [editSedes, setEditSedes] = useState<{ email: string; sedes: string[] } | null>(null);
 
   const cargar = async () => {
     try {
@@ -113,6 +139,9 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setMiCorreo(data.session?.user.email ?? ''));
     cargar();
+    llamar<{ sedes: string[] }>({ accion: 'sedes' })
+      .then((r) => setTodasSedes(r.sedes ?? []))
+      .catch(() => setTodasSedes([]));
   }, []);
 
   const accion = async (clave: string, fn: () => Promise<void>) => {
@@ -133,8 +162,9 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
     e.preventDefault();
     const email = correo.trim().toLowerCase();
     accion('crear', async () => {
-      const r = await llamar<{ enlace?: string; yaTeniaCuenta?: boolean }>({ accion: 'crear', email, rol });
+      const r = await llamar<{ enlace?: string; yaTeniaCuenta?: boolean }>({ accion: 'crear', email, rol, sedes: rol === 'sede' ? sedesNuevo : [] });
       setCorreo('');
+      setSedesNuevo([]);
       if (r.enlace) setEnlace({ email, enlace: r.enlace });
       else {
         setEnlace(null);
@@ -149,11 +179,15 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
       setEnlace({ email, enlace: r.enlace });
     });
 
-  const cambiarRol = (email: string, nuevo: string) =>
-    accion('rol:' + email, async () => {
-      await llamar({ accion: 'cambiar_rol', email, rol: nuevo });
+  const cambiarRol = (email: string, nuevo: string, sedes: string[] = []) => {
+    // Para pasar a Sede primero hay que elegir sus sedes.
+    if (nuevo === 'sede' && !sedes.length) return setEditSedes({ email, sedes: [] });
+    return accion('rol:' + email, async () => {
+      await llamar({ accion: 'cambiar_rol', email, rol: nuevo, sedes });
+      setEditSedes(null);
       setAviso(`Rol de ${email} actualizado. El cambio aplica la próxima vez que entre o recargue la página.`);
     });
+  };
 
   const quitar = (email: string) =>
     accion('quitar:' + email, async () => {
@@ -206,12 +240,18 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
             </label>
             <button
               type="submit"
-              disabled={ocupado === 'crear'}
+              disabled={ocupado === 'crear' || (rol === 'sede' && !sedesNuevo.length)}
               className="flex h-9 items-center gap-2 rounded-sm bg-marca px-4 text-sm font-medium text-white hover:bg-marca-hover disabled:opacity-60"
             >
               {ocupado === 'crear' ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
               Crear usuario
             </button>
+            {rol === 'sede' && (
+              <div className="w-full">
+                <p className="mb-1 text-xs text-text-secondary">Sedes que puede inventariar</p>
+                <ElegirSedes todas={todasSedes} valor={sedesNuevo} onChange={setSedesNuevo} />
+              </div>
+            )}
             <p className="w-full text-[11px] text-text-secondary">
               {ROLES.find((r) => r.valor === rol)?.ayuda} La cuenta es la misma del Informe de Rentabilidad: si el
               correo es nuevo, allá queda con permiso mínimo (sin marcas asignadas).
@@ -262,6 +302,35 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                               </option>
                             ))}
                           </select>
+                          {u.rol === 'sede' && editSedes?.email !== u.email && (
+                            <button
+                              type="button"
+                              onClick={() => setEditSedes({ email: u.email, sedes: u.sedes ?? [] })}
+                              className="mt-1 block text-left text-[11px] text-marca hover:underline"
+                              title="Cambiar sedes"
+                            >
+                              {(u.sedes ?? []).join(' · ') || 'Sin sedes'} ✎
+                            </button>
+                          )}
+                          {editSedes?.email === u.email && (
+                            <div className="mt-2 w-72 space-y-2 rounded border border-linea bg-fondo p-2">
+                              <p className="text-[11px] text-text-secondary">Sedes que puede inventariar</p>
+                              <ElegirSedes todas={todasSedes} valor={editSedes.sedes} onChange={(v) => setEditSedes({ email: u.email, sedes: v })} />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!editSedes.sedes.length || !!ocupado}
+                                  onClick={() => cambiarRol(u.email, 'sede', editSedes.sedes)}
+                                  className="h-7 rounded-sm bg-marca px-3 text-xs font-medium text-white disabled:opacity-50"
+                                >
+                                  Guardar
+                                </button>
+                                <button type="button" onClick={() => setEditSedes(null)} className="h-7 px-2 text-xs text-text-secondary">
+                                  Cancelar
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2">
                           {u.activo ? (
