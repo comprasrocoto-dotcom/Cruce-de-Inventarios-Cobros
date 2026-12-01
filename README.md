@@ -106,7 +106,7 @@ todo lo guardado y muestra sus novedades y su nivel de confiabilidad.
 - **Nivel de confiabilidad por inventario** (pestaña CONFIABILIDAD, arriba):
   `(Cantidad de referencias − Total ref con diferencia) / Cantidad de referencias × 100`.
   Diferencia = fuera del margen de su unidad: unidades y copas sin margen, onzas ±2, gramos
-  2,5% del teórico (piso de 100 g). Líneas con teórico y físico en cero no cuentan.
+  2,5% del teórico (sin piso). Líneas con teórico y físico en cero no cuentan.
   Cada fila se abre para ver sus novedades ordenadas por costo. El admin edita las tolerancias.
   Los márgenes de **cobro** siguen siendo los de "Configuración de Cobro" (no cambiaron).
 - Series de inventario reconocidas por el motor de cobro: `a /`, `CONTEO*` y `INV*` (INVAR, INVRC…).
@@ -166,7 +166,7 @@ Predeterminados al abrir:
 | UNIDADES | Sin margen | Lo contable se cuenta con los dedos |
 | COPAS | Sin margen | Ídem |
 | ONZAS | **±2** | Error del jigger (decisión de negocio 11/11/2026; antes ±3) |
-| GRAMOS | **2.5% del teórico** del horizonte, piso 100 g | Mermas de pesaje y porcionado |
+| GRAMOS | **2.5% del teórico** del horizonte, sin piso | Mermas de pesaje y porcionado |
 
 Cada unidad admite dos modos: **± fijo** o **% del teórico**. Los cambios se editan como
 borrador y solo actúan al pulsar **"Aplicar configuración"** (recalcula toda la app con
