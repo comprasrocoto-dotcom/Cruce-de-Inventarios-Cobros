@@ -42,6 +42,11 @@ const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).to
 const hora = (s: string) => new Date(s).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (s: string) => Number(String(s).replace(',', '.'));
 
+/** Columnas de la tabla de conteo: Familia · Referencia · Producto · Unidad · Semáforo · Contado · Contar. */
+const COLS =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 md:grid-cols-[130px_80px_minmax(0,1fr)_92px_116px_110px_250px]';
+const familiaDe = (i: ItemConteo) => i.subfamilia || i.familia || 'Sin familia';
+
 /** Una cantidad guardada: se puede corregir (si hubo error al digitar) o quitar. */
 const RegistroFila: React.FC<{
   r: DetalleConteo['registros'][number];
@@ -169,76 +174,81 @@ const FilaConteo: React.FC<{
       className={`border-b border-linea px-3 py-2.5 ${contado === undefined ? '' : 'bg-[#f1f8fe]/60'}`}
       style={luz ? { boxShadow: `inset 4px 0 0 ${luz === 'verde' ? '#2e7d32' : luz === 'amarillo' ? '#f9a825' : '#d32f2f'}` } : undefined}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <button onClick={() => setAbierto(!abierto)} className="flex min-w-[220px] flex-1 items-start gap-1.5 text-left" aria-expanded={abierto}>
+      <div className={COLS}>
+        <span className="hidden truncate text-xs text-text-secondary md:block" title={familiaDe(item)}>
+          {familiaDe(item)}
+        </span>
+        <span className="hidden text-xs tabular-nums text-text-secondary md:block">{item.codigo ?? '—'}</span>
+        <button onClick={() => setAbierto(!abierto)} className="flex min-w-0 items-start gap-1.5 text-left" aria-expanded={abierto}>
           {registros.length ? (
             abierto ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" />
           ) : (
             <span className="w-4 shrink-0" />
           )}
-          <span>
+          <span className="min-w-0">
             <span className="block text-sm font-medium text-text-main">
               {item.articulo}
               {item.agregado && <span className="ml-1.5 rounded-full bg-[#fff3e0] px-1.5 py-0.5 text-[10px] text-[#a84300]">agregado</span>}
             </span>
-            <span className="block text-[11px] text-text-secondary">
-              {[item.subarticulo, item.subfamilia, item.codigo].filter(Boolean).join(' · ')}
+            <span className="block text-[11px] text-text-secondary md:hidden">
+              {[familiaDe(item), item.codigo, item.subarticulo].filter(Boolean).join(' · ')}
             </span>
           </span>
         </button>
-        {teorico !== undefined && (
-          <span className="text-right text-[11px] text-text-secondary">
-            Teórico
-            <span className="block text-sm tabular-nums text-text-main">{fmt(teorico)}</span>
-          </span>
-        )}
-        {luz && <Semaforo luz={luz} etiqueta={ETIQUETA_ARTICULO[luz]} />}
-        <span className="w-24 text-right text-[11px] text-text-secondary">
-          Contado
+        <span className="hidden text-xs text-text-secondary md:block">{item.subarticulo ?? '—'}</span>
+        <span className="justify-self-start">{luz ? <Semaforo luz={luz} etiqueta={ETIQUETA_ARTICULO[luz]} /> : <span className="hidden text-xs text-text-muted md:inline">—</span>}</span>
+        <span className="text-right text-[11px] text-text-secondary">
           <span className={`block text-sm font-bold tabular-nums ${contado === undefined ? 'text-text-muted' : 'text-tinta-2'}`}>
             {contado === undefined ? '—' : fmt(contado)}
           </span>
+          {teorico !== undefined && <span className="block tabular-nums">Teórico {fmt(teorico)}</span>}
           {registros.length > 0 && (
             <button onClick={() => setAbierto(!abierto)} className="text-[11px] text-marca hover:underline">
               {abierto ? 'Ocultar' : registros.length > 1 ? `Ver / corregir (${registros.length})` : 'Ver / corregir'}
             </button>
           )}
         </span>
-        {puedeContar && <div className="flex items-center gap-1.5">
-          <input
-            inputMode="decimal"
-            value={valor}
-            onChange={(e) => setValor(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                sumar();
-              }
-            }}
-            placeholder="Cantidad"
-            aria-label={`Cantidad de ${item.articulo}`}
-            className="h-9 w-24 rounded-sm border border-linea px-2 text-right text-sm tabular-nums"
-          />
-          <button
-            onClick={sumar}
-            disabled={ocupado}
-            className="flex h-9 items-center gap-1 rounded-sm bg-marca px-3 text-sm font-medium text-white hover:bg-marca-hover disabled:opacity-50"
-            title="Suma esta cantidad a lo ya contado"
-          >
-            {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            Sumar
-          </button>
-          {conCalculadora && (
+        {puedeContar ? (
+          <div className="col-span-full flex items-center justify-end gap-1.5 md:col-span-1">
+            <input
+              inputMode="decimal"
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  sumar();
+                }
+              }}
+              placeholder="Cantidad"
+              aria-label={`Cantidad de ${item.articulo}`}
+              className="h-9 w-24 rounded-sm border border-linea px-2 text-right text-sm tabular-nums"
+            />
             <button
-              onClick={onCalculadora}
-              className="flex h-9 items-center rounded-sm border border-[#ef6c00] px-2.5 text-[#ef6c00] hover:bg-[#fff3e0]"
-              title="Calculadora de licores: pesar botellas"
-              aria-label={`Calculadora para ${item.articulo}`}
+              onClick={sumar}
+              disabled={ocupado}
+              className="flex h-9 items-center gap-1 rounded-sm bg-marca px-3 text-sm font-medium text-white hover:bg-marca-hover disabled:opacity-50"
+              title="Suma esta cantidad a lo ya contado"
             >
-              <Calculator className="h-4 w-4" />
+              {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              Sumar
             </button>
-          )}
-        </div>}
+            {conCalculadora ? (
+              <button
+                onClick={onCalculadora}
+                className="flex h-9 items-center rounded-sm border border-[#ef6c00] px-2.5 text-[#ef6c00] hover:bg-[#fff3e0]"
+                title="Calculadora de licores: pesar botellas"
+                aria-label={`Calculadora para ${item.articulo}`}
+              >
+                <Calculator className="h-4 w-4" />
+              </button>
+            ) : (
+              <span className="hidden w-[38px] md:block" />
+            )}
+          </div>
+        ) : (
+          <span className="hidden md:block" />
+        )}
       </div>
       {error && <p className="mt-1 pl-6 text-xs text-[#d32f2f]">{error}</p>}
       {abierto && registros.length > 0 && (
@@ -313,6 +323,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
   const [q, setQ] = useState('');
   const [filtro, setFiltro] = useState<'todos' | 'pendientes' | 'contados'>('todos');
   const [area, setArea] = useState('');
+  const [familia, setFamilia] = useState('');
   const [areasMias, setAreasMias] = useState<string[] | null>(null);
   const [calc, setCalc] = useState<ItemConteo | null>(null);
   const [agregando, setAgregando] = useState(false);
@@ -379,7 +390,9 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
   const permitido = (i: ItemConteo) => !mias.length || !i.centro_costos || mias.includes(i.centro_costos);
   const itemsMios = d.items.filter(permitido);
   const areasPresentes = [...new Set(itemsMios.map((i) => i.centro_costos ?? 'Sin área'))].sort();
-  const items = itemsMios.filter((i) => !area || (i.centro_costos ?? 'Sin área') === area);
+  const deArea = itemsMios.filter((i) => !area || (i.centro_costos ?? 'Sin área') === area);
+  const familias = [...new Set(deArea.map(familiaDe))].sort();
+  const items = deArea.filter((i) => !familia || familiaDe(i) === familia);
   const nContados = items.filter((i) => contado.has(i.id)).length;
   const avanceArea = areasPresentes.map((a) => {
     const del = itemsMios.filter((i) => (i.centro_costos ?? 'Sin área') === a);
@@ -504,26 +517,47 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
 
       {/* Avance y áreas */}
       <div className="rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-        {areasPresentes.length > 1 && (
-          <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Área">
-            {['', ...areasPresentes].map((a) => {
-              const av = avanceArea.find((x) => x.a === a);
-              return (
-                <button
-                  key={a || 'todas'}
-                  onClick={() => setArea(a)}
-                  aria-pressed={area === a}
-                  className={`h-8 rounded-full border px-3 text-xs font-medium ${area === a ? 'border-marca bg-marca text-white' : 'border-linea bg-white text-text-secondary hover:bg-marca-suave'}`}
-                >
-                  {a || (mias.length ? 'Mis áreas' : 'Todas las áreas')}
-                  {av && <span className="ml-1.5 tabular-nums opacity-80">{av.contados}/{av.total}</span>}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <label className="text-xs text-text-secondary">
+            Centro de costos
+            <select
+              value={area}
+              onChange={(e) => {
+                setArea(e.target.value);
+                setFamilia('');
+              }}
+              className="mt-1 block h-9 min-w-[200px] rounded-sm border border-linea bg-white px-2 text-sm text-text-main"
+            >
+              <option value="">{mias.length ? 'Mis áreas' : 'Todos'} ({itemsMios.filter((i) => contado.has(i.id)).length}/{itemsMios.length})</option>
+              {avanceArea.map((x) => (
+                <option key={x.a} value={x.a}>
+                  {x.a} ({x.contados}/{x.total})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs text-text-secondary">
+            Familia
+            <select value={familia} onChange={(e) => setFamilia(e.target.value)} className="mt-1 block h-9 min-w-[220px] rounded-sm border border-linea bg-white px-2 text-sm text-text-main">
+              <option value="">Todas ({familias.length})</option>
+              {familias.map((f) => {
+                const del = deArea.filter((i) => familiaDe(i) === f);
+                return (
+                  <option key={f} value={f}>
+                    {f} ({del.filter((i) => contado.has(i.id)).length}/{del.length})
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          {(area || familia) && (
+            <button onClick={() => { setArea(''); setFamilia(''); }} className="h-9 px-2 text-xs text-marca hover:underline">
+              Quitar filtros
+            </button>
+          )}
+        </div>
         <div className="mb-1 flex justify-between text-sm">
-          <span className="text-text-secondary">Artículos contados{area ? ` · ${area}` : ''}</span>
+          <span className="text-text-secondary">Artículos contados{[area, familia].filter(Boolean).length ? ` · ${[area, familia].filter(Boolean).join(' · ')}` : ''}</span>
           <span className="font-bold tabular-nums text-tinta-2">
             {nContados} de {items.length}
           </span>
@@ -676,6 +710,16 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
             </div>
           )}
           {!puedeContar && <p className="border-b border-linea bg-fondo px-3 py-2 text-xs text-text-secondary">Tu rol es de consulta: puedes ver el avance pero no contar.</p>}
+          <div className={`${COLS} hidden border-b border-linea bg-fondo px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-text-secondary md:grid`}>
+            <span>Familia</span>
+            <span>Referencia</span>
+            <span className="pl-5">Producto</span>
+            <span>Unidad</span>
+            <span>Semáforo</span>
+            <span className="text-right">Contado</span>
+            <span className="text-right">{puedeContar ? 'Contar' : ''}</span>
+          </div>
+          {!lista.length && <p className="py-8 text-center text-sm text-text-secondary">No hay productos con estos filtros.</p>}
           <div>
             {lista.map((i) => (
               <FilaConteo
