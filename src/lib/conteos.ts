@@ -414,8 +414,10 @@ export async function leerBaseCentros(file: File) {
   const iRef = enc.indexOf('referencia');
   const iArt = enc.findIndex((c) => c === 'articulo' || c === 'descripcion');
   const iCc = enc.findIndex((c) => ['departamento', 'centro de costos', 'centro de costo', 'area'].includes(c));
+  const iFam = enc.indexOf('familia');
+  const iSub = enc.indexOf('subfamilia');
   if (iCc < 0) throw new Error('No encontré la columna del centro de costo ("Departamento" o "Centro de costos").');
-  const porRef = new Map<string, { codigo: string; articulo: string | null; centro_costos: Area }>();
+  const porRef = new Map<string, FilaBase>();
   let sinArea = 0;
   for (const f of matriz.slice(iEnc + 1)) {
     const codigo = String(f[iRef] ?? '').trim().toUpperCase();
@@ -425,12 +427,21 @@ export async function leerBaseCentros(file: File) {
       sinArea++;
       continue;
     }
-    porRef.set(codigo, { codigo, articulo: iArt >= 0 ? texto(f[iArt]) : null, centro_costos: area });
+    const may = (i: number) => (i >= 0 ? texto(f[i])?.replace(/\s+/g, ' ').toUpperCase() ?? null : null);
+    porRef.set(codigo, { codigo, articulo: iArt >= 0 ? texto(f[iArt]) : null, centro_costos: area, familia: may(iFam), subfamilia: may(iSub) });
   }
   return { filas: [...porRef.values()], sinArea };
 }
 
-export async function guardarCentros(filas: { codigo: string; articulo: string | null; centro_costos: Area }[]) {
+export interface FilaBase {
+  codigo: string;
+  articulo: string | null;
+  centro_costos: Area;
+  familia: string | null;
+  subfamilia: string | null;
+}
+
+export async function guardarCentros(filas: FilaBase[]) {
   const { data: u } = await supabase.auth.getUser();
   const yo = u.user?.email?.toLowerCase();
   for (let k = 0; k < filas.length; k += 300) {
