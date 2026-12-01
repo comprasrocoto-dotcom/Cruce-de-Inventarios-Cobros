@@ -7,7 +7,7 @@
  * error de su unidad — el MISMO del cobro (cruce_configuracion.margenes):
  *   - Unidades y copas: sin margen.
  *   - Onzas: ±2.
- *   - Gramos: 2.5% del teórico (piso de 100 g para teóricos en cero o negativos).
+ *   - Gramos: exactamente 2.5% del teórico.
  * Las líneas con teórico y físico en cero no cuentan (no se contó nada).
  */
 import type { LineaInventario } from './inventariosSupabase';
