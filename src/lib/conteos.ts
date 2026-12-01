@@ -5,7 +5,8 @@
  *  1. Se ABRE el inventario subiendo el stock de HioPOS a la fecha (el teórico).
  *  2. La sede CUENTA: cada conteo se SUMA a lo ya contado (bodega + barra,
  *     varias botellas, etc.). Apenas un artículo tiene conteo, quien cuenta ve
- *     su diferencia y su semáforo (antes de contarlo no ve el teórico). Cada
+ *     su semáforo (calculado en la base: nunca recibe el teórico ni la
+ *     diferencia). Cada cantidad guardada se puede corregir. Cada
  *     usuario cuenta solo las áreas que tiene asignadas (Bar, Cocina, Aseo,
  *     Empaque; sin áreas = todas). Los licores se cuentan pesando la botella.
  *     El inventario puede ser COMPLETO o CÍCLICO (solo la lista semanal).
@@ -56,6 +57,9 @@ export interface RegistroConteo {
   detalle: Record<string, unknown> | null;
   registrado_por: string;
   registrado_en: string;
+  cantidad_original?: number | null;
+  corregido_por?: string | null;
+  corregido_en?: string | null;
 }
 
 export interface PesoLicor {
@@ -250,8 +254,10 @@ export interface DetalleConteo {
   conteo: ConteoResumen;
   items: ItemConteo[];
   registros: RegistroConteo[];
-  /** Teórico por artículo. Mientras está abierto, la sede solo recibe el de lo que ya contó. */
+  /** Teórico por artículo: la sede no lo recibe mientras el inventario está abierto. */
   teorico: Map<number, number>;
+  /** Semáforo de cada artículo contado (lo calcula la base con los márgenes del cobro). */
+  luces: Map<number, 'verde' | 'amarillo' | 'rojo'>;
 }
 
 const todo = async <T,>(consulta: (desde: number, hasta: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) => {
@@ -279,16 +285,29 @@ export async function leerDetalle(id: number): Promise<DetalleConteo> {
     err(error);
     for (const t of data ?? []) teorico.set(Number(t.item_id), Number(t.teorico));
   }
+  const luces = new Map<number, 'verde' | 'amarillo' | 'rojo'>();
+  if (conteo.estado === 'ABIERTO') {
+    const { data, error } = await supabase.rpc('cruce_conteo_semaforo', { p_conteo: id });
+    err(error);
+    for (const x of (data ?? []) as { item_id: number; luz: 'verde' | 'amarillo' | 'rojo' }[]) luces.set(Number(x.item_id), x.luz);
+  }
   return {
     conteo,
     items: items.map((i) => ({ ...i, costo_unitario: Number(i.costo_unitario) })),
-    registros: registros.map((r) => ({ ...r, cantidad: Number(r.cantidad) })),
+    registros: registros.map((r) => ({ ...r, cantidad: Number(r.cantidad), cantidad_original: r.cantidad_original == null ? null : Number(r.cantidad_original) })),
     teorico,
+    luces,
   };
 }
 
 export async function sumarConteo(itemId: number, cantidad: number, detalle?: Record<string, unknown>) {
   const { error } = await supabase.rpc('cruce_conteo_sumar', { p_item: itemId, p_cantidad: cantidad, p_detalle: detalle ?? null });
+  err(error);
+}
+
+/** Corrige una cantidad ya guardada (queda la cantidad original y quién la corrigió). */
+export async function corregirRegistro(id: number, cantidad: number) {
+  const { error } = await supabase.rpc('cruce_conteo_corregir_registro', { p_registro: id, p_cantidad: cantidad });
   err(error);
 }
 
@@ -497,8 +516,11 @@ export function filtrarCiclico(filas: FilaStock[], lista: { codigo: string; arti
 // ---------- Calculadora de licores ----------
 
 export const ML_POR_ONZA = 29.5735;
-/** Una copa de vino = 150 ml (decisión del negocio, 01/12/2026). */
+/** Constantes del negocio para la calculadora (01/12/2026). */
+export const G_POR_ONZA = 31.25;
 export const ML_POR_COPA = 150;
+export const G_POR_ML_CERVEZA = 1.01;
+export const esCerveza = (articulo: string) => /CERVEZA|BARRIL|HEINIKEN|HEINEKEN/i.test(articulo);
 
 /** Unidad del artículo para la calculadora. */
 export const unidadCalc = (subarticulo: string | null): 'ONZA' | 'ML' | 'GRAMOS' | 'UNIDADES' | 'COPA' | 'OTRA' => {
@@ -514,30 +536,27 @@ export const unidadCalc = (subarticulo: string | null): 'ONZA' | 'ML' | 'GRAMOS'
 /** Mililitros de la botella: el dato guardado o, si falta, el que dice el nombre. */
 export const contenidoBotella = (peso: Pick<PesoLicor, 'contenido_ml'>, articulo: string) => peso.contenido_ml ?? tamanoMl(articulo);
 
-/** Convierte mililitros de licor a la unidad del artículo. */
-const deMl = (ml: number, unidad: ReturnType<typeof unidadCalc>, contenido: number | null) =>
-  unidad === 'ONZA' ? ml / ML_POR_ONZA : unidad === 'COPA' ? ml / ML_POR_COPA : unidad === 'UNIDADES' ? (contenido ? ml / contenido : NaN) : ml;
-
 /**
- * Cantidad que queda en una botella abierta según su peso.
- *   licor (g) = peso actual − peso de la botella vacía
- *   Sin peso de la botella llena: 1 g de licor = 1 ml.
- *   Con peso de la botella llena: ml = licor ÷ (llena − vacía) × contenido (exacto).
- *   onzas = ml ÷ 29,57 · copas = ml ÷ 150 · gramos = licor en g.
+ * Cantidad que queda en una botella abierta según su peso (fórmula del negocio):
+ *   licor (g) = peso de la botella destapada − peso de la botella vacía
+ *   onzas = g ÷ 31,25 · copas = g ÷ 150 (1 g de vino = 1 ml) · gramos = g
+ *   ml = g (cerveza/barril: g ÷ 1,01) · botellas = ml ÷ contenido
  */
 export function calcularBotella(peso: PesoLicor, pesoActual: number, unidad: ReturnType<typeof unidadCalc>, articulo = peso.articulo) {
   const neto = Math.max(0, pesoActual - peso.peso_vacio_g);
+  const ml = esCerveza(articulo) ? neto / G_POR_ML_CERVEZA : neto;
   const contenido = contenidoBotella(peso, articulo);
-  const exacto = peso.peso_lleno_g && contenido && peso.peso_lleno_g > peso.peso_vacio_g;
-  const ml = exacto ? (neto / (peso.peso_lleno_g! - peso.peso_vacio_g)) * contenido! : neto;
-  const valor = unidad === 'GRAMOS' ? neto : deMl(ml, unidad, contenido);
+  const valor =
+    unidad === 'ONZA' ? neto / G_POR_ONZA : unidad === 'COPA' ? neto / ML_POR_COPA : unidad === 'GRAMOS' ? neto : unidad === 'UNIDADES' ? (contenido ? ml / contenido : NaN) : ml;
   return { neto, ml, valor: Math.round(valor * 100) / 100 };
 }
 
 /** Cantidad de una botella llena (cerrada) en la unidad del artículo; NaN si no se sabe el contenido. */
 export const botellaLlena = (peso: PesoLicor, unidad: ReturnType<typeof unidadCalc>, articulo = peso.articulo) => {
   if (unidad === 'UNIDADES') return 1;
-  const contenido = contenidoBotella(peso, articulo);
-  if (unidad === 'GRAMOS') return peso.peso_lleno_g ? peso.peso_lleno_g - peso.peso_vacio_g : contenido ?? NaN;
-  return contenido ? Math.round(deMl(contenido, unidad, contenido) * 100) / 100 : NaN;
+  const c = contenidoBotella(peso, articulo);
+  if (!c) return NaN;
+  const g = esCerveza(articulo) ? c * G_POR_ML_CERVEZA : c; // gramos de licor de la botella llena
+  const v = unidad === 'ONZA' ? g / G_POR_ONZA : unidad === 'COPA' ? c / ML_POR_COPA : unidad === 'GRAMOS' ? g : c;
+  return Math.round(v * 100) / 100;
 };
