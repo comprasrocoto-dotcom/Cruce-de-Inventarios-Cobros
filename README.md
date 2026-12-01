@@ -19,6 +19,27 @@ sobrantes contra el **registro de recetas** para detectar producción sin regist
 | Datos | **Supabase**: base propia `cruce_*` (inventarios subidos, tolerancias, accesos) + inicio de sesión. Recetas siguen en Google Sheets vía Apps Script |
 | Hosting | Vercel (deploy automático desde GitHub) |
 
+### Módulo de Inventarios (conteo por sede) — dic 2026
+
+- Botón naranja **Inventarios** en el riel. Cada sede cuenta aquí su inventario:
+  1. **Abrir**: sede + fecha + stock de HioPOS a esa fecha (CSV/Excel: informe de stock o el de
+     inventario de 13 columnas; si trae varias fechas se usa la más reciente por almacén).
+  2. **Contar a ciegas**: la sede no ve el teórico. Cada cantidad se **suma** a lo ya contado
+     (bodega + barra, varias personas). Se puede quitar un conteo propio mientras esté abierto.
+     Artículos que no venían en el stock se agregan con teórico 0.
+  3. **Calculadora de licores**: botellas cerradas × contenido + cada botella abierta pesada:
+     `(peso − vacía) ÷ (llena − vacía) × ml ÷ 29,5735` onzas. Los pesos por licor están en
+     "Pesos de botellas" (`cruce_licores_peso`; los editan admin/editor).
+  4. **Cerrar**: queda bloqueado (la base rechaza cualquier cambio), la sede ve sus novedades con
+     los márgenes del cobro y el inventario pasa al Cruce como el documento `APP / n` (cuenta como
+     conteo físico en confiabilidad y cobros). Solo el **administrador** puede reabrir (sale del
+     Cruce hasta volver a cerrar) o eliminar.
+- **Rol Sede** (panel de Usuarios): solo ve el módulo de Inventarios de sus sedes asignadas
+  (`cruce_accesos_sedes`); no ve el Cruce.
+- Tablas: `cruce_conteos`, `cruce_conteo_items`, `cruce_conteo_teorico` (separada para el conteo
+  ciego), `cruce_conteo_registros`, `cruce_licores_peso`. Todas las escrituras pasan por funciones
+  `cruce_conteo_*` que validan sede, rol y estado.
+
 ### Confiabilidad real — nov 2026
 
 - Una sola fórmula en toda la app (tabla por inventario, tarjetas por sede, mapa de calor,
