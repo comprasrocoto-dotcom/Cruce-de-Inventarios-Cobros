@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Loader2, MessageCircle, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { AREAS, areasDeUsuarios, guardarAreas, type Area } from '../lib/conteos';
 
 interface Usuario {
   email: string;
@@ -24,7 +25,7 @@ const ROLES: { valor: string; texto: string; ayuda: string }[] = [
   { valor: 'lector', texto: 'Lector', ayuda: 'Solo consulta informes y novedades.' },
   { valor: 'editor', texto: 'Editor', ayuda: 'Además sube y borra inventarios.' },
   { valor: 'admin', texto: 'Administrador', ayuda: 'Todo, incluida la gestión de usuarios y tolerancias.' },
-  { valor: 'sede', texto: 'Sede', ayuda: 'Solo el módulo de Inventarios: cuenta los inventarios de sus sedes y ve sus novedades al cerrar.' },
+  { valor: 'sede', texto: 'Sede', ayuda: 'Solo el módulo de Inventarios: cuenta los inventarios de sus sedes (solo sus áreas: Bar, Cocina…) y ve el semáforo de lo que cuenta.' },
 ];
 
 /** Casillas para elegir las sedes del rol Sede. */
@@ -44,6 +45,27 @@ const ElegirSedes: React.FC<{ todas: string[]; valor: string[]; onChange: (v: st
         </button>
       );
     })}
+  </div>
+);
+
+/** Áreas que cuenta un usuario de sede (ninguna = todas). */
+const ElegirAreas: React.FC<{ valor: Area[]; onChange: (v: Area[]) => void }> = ({ valor, onChange }) => (
+  <div className="flex flex-wrap gap-1.5">
+    {AREAS.map((a) => {
+      const on = valor.includes(a);
+      return (
+        <button
+          key={a}
+          type="button"
+          onClick={() => onChange(on ? valor.filter((x) => x !== a) : [...valor, a])}
+          aria-pressed={on}
+          className={`rounded-full border px-2.5 py-1 text-xs ${on ? 'border-[#6a1b9a] bg-[#6a1b9a] text-white' : 'border-linea bg-white text-text-secondary hover:bg-marca-suave'}`}
+        >
+          {a}
+        </button>
+      );
+    })}
+    <span className="self-center text-[11px] text-text-secondary">{valor.length ? '' : 'Ninguna marcada = cuenta todas'}</span>
   </div>
 );
 
@@ -126,11 +148,15 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
   const [sedesNuevo, setSedesNuevo] = useState<string[]>([]);
   // Edición de sedes de un usuario: correo + borrador.
   const [editSedes, setEditSedes] = useState<{ email: string; sedes: string[] } | null>(null);
+  const [areas, setAreas] = useState<Map<string, Area[]>>(new Map());
+  const [areasNuevo, setAreasNuevo] = useState<Area[]>([]);
+  const [editAreas, setEditAreas] = useState<{ email: string; areas: Area[] } | null>(null);
 
   const cargar = async () => {
     try {
       const r = await llamar<{ usuarios: Usuario[] }>({ accion: 'listar' });
       setUsuarios(r.usuarios ?? []);
+      setAreas(await areasDeUsuarios().catch(() => new Map()));
     } catch (e) {
       setError((e as Error).message);
       setUsuarios([]);
@@ -163,8 +189,10 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
     const email = correo.trim().toLowerCase();
     accion('crear', async () => {
       const r = await llamar<{ enlace?: string; yaTeniaCuenta?: boolean }>({ accion: 'crear', email, rol, sedes: rol === 'sede' ? sedesNuevo : [] });
+      if (rol === 'sede' && areasNuevo.length) await guardarAreas(email, areasNuevo);
       setCorreo('');
       setSedesNuevo([]);
+      setAreasNuevo([]);
       if (r.enlace) setEnlace({ email, enlace: r.enlace });
       else {
         setEnlace(null);
@@ -250,6 +278,8 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
               <div className="w-full">
                 <p className="mb-1 text-xs text-text-secondary">Sedes que puede inventariar</p>
                 <ElegirSedes todas={todasSedes} valor={sedesNuevo} onChange={setSedesNuevo} />
+                <p className="mt-2 mb-1 text-xs text-text-secondary">Áreas que cuenta</p>
+                <ElegirAreas valor={areasNuevo} onChange={setAreasNuevo} />
               </div>
             )}
             <p className="w-full text-[11px] text-text-secondary">
@@ -311,6 +341,41 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                             >
                               {(u.sedes ?? []).join(' · ') || 'Sin sedes'} ✎
                             </button>
+                          )}
+                          {u.rol === 'sede' && editAreas?.email !== u.email && (
+                            <button
+                              type="button"
+                              onClick={() => setEditAreas({ email: u.email, areas: areas.get(u.email) ?? [] })}
+                              className="mt-0.5 block text-left text-[11px] text-[#6a1b9a] hover:underline"
+                              title="Cambiar áreas que cuenta"
+                            >
+                              Áreas: {(areas.get(u.email) ?? []).join(' · ') || 'todas'} ✎
+                            </button>
+                          )}
+                          {editAreas?.email === u.email && (
+                            <div className="mt-2 w-72 space-y-2 rounded border border-linea bg-fondo p-2">
+                              <p className="text-[11px] text-text-secondary">Áreas que cuenta</p>
+                              <ElegirAreas valor={editAreas.areas} onChange={(v) => setEditAreas({ email: u.email, areas: v })} />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={!!ocupado}
+                                  onClick={() =>
+                                    accion('areas:' + u.email, async () => {
+                                      await guardarAreas(u.email, editAreas.areas);
+                                      setEditAreas(null);
+                                      setAviso(`Áreas de ${u.email} actualizadas.`);
+                                    })
+                                  }
+                                  className="h-7 rounded-sm bg-marca px-3 text-xs font-medium text-white disabled:opacity-50"
+                                >
+                                  Guardar
+                                </button>
+                                <button type="button" onClick={() => setEditAreas(null)} className="h-7 px-2 text-xs text-text-secondary">
+                                  Cancelar
+                                </button>
+                              </div>
+                            </div>
                           )}
                           {editSedes?.email === u.email && (
                             <div className="mt-2 w-72 space-y-2 rounded border border-linea bg-fondo p-2">
