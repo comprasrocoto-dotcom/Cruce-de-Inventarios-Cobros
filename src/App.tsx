@@ -52,6 +52,7 @@ import {
   RotateCcw,
   Loader2,
   Users,
+  ClipboardList,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { HistoricalTraceability } from './components/HistoricalTraceability';
@@ -61,6 +62,7 @@ import { PDFReport } from './components/PDFReport';
 import { UsuariosAdmin } from './components/UsuariosAdmin';
 import { Logo } from './components/Logo';
 import { ResumenConfiabilidad } from './components/ResumenConfiabilidad';
+import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
 import { useRol } from './components/AuthGate';
 import { supabase } from './lib/supabase';
 
@@ -214,6 +216,8 @@ export default function App() {
   // Panel de usuarios (solo administradores).
   const esAdmin = useRol() === 'admin';
   const [verUsuarios, setVerUsuarios] = useState(false);
+  // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
+  const [modulo, setModulo] = useState<'cruce' | 'inventarios'>('cruce');
   const [filters, setFilters] = useState<GlobalFilters>({
     sedes: [],
     ccs: [],
@@ -887,11 +891,14 @@ export default function App() {
           <nav className="flex flex-1 flex-col items-center gap-1" aria-label="Menú principal">
             {articles.length > 0 &&
               PESTANAS.map(({ tab, texto, Icono }) => {
-                const on = activeTab === tab;
+                const on = modulo === 'cruce' && activeTab === tab;
                 return (
                   <button
                     key={tab}
-                    onClick={() => setActiveTab(tab)}
+                    onClick={() => {
+                      setModulo('cruce');
+                      setActiveTab(tab);
+                    }}
                     aria-label={texto}
                     aria-current={on ? 'page' : undefined}
                     className={`group relative flex h-10 w-10 items-center justify-center rounded-sm transition-colors ${
@@ -905,8 +912,22 @@ export default function App() {
                   </button>
                 );
               })}
+            {/* Módulo de Inventarios (siempre visible) */}
+            <button
+              onClick={() => setModulo('inventarios')}
+              aria-label="Inventarios"
+              aria-current={modulo === 'inventarios' ? 'page' : undefined}
+              className={`group relative mt-2 flex h-10 w-10 items-center justify-center rounded-sm border-t border-white/10 transition-colors ${
+                modulo === 'inventarios' ? 'bg-[#ef6c00] text-white' : 'text-white/85 hover:bg-carbon hover:text-white'
+              }`}
+            >
+              <ClipboardList className="h-[22px] w-[22px]" strokeWidth={1.7} />
+              <span className="pointer-events-none fixed left-[60px] z-50 hidden rounded-sm bg-carbon px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover:block group-focus-visible:block">
+                Inventarios (conteo por sede)
+              </span>
+            </button>
           </nav>
-          {articles.length > 0 && (
+          {articles.length > 0 && modulo === 'cruce' && (
             <button
               onClick={() => setMostrarCargador((v) => !v)}
               aria-label="Subir inventario"
@@ -925,10 +946,14 @@ export default function App() {
         {/* Barra superior */}
         <header className="fixed top-0 right-0 left-14 z-30 flex h-[44px] items-center bg-carbon text-white">
           <span className="px-6 text-[15px] font-medium whitespace-nowrap">Cruce de Inventarios</span>
-          {articles.length > 0 && (
-            <span className="flex h-full items-center bg-marca px-6 text-[15px] font-medium whitespace-nowrap">
-              {PESTANAS.find((p) => p.tab === activeTab)?.texto}
-            </span>
+          {modulo === 'inventarios' ? (
+            <span className="flex h-full items-center bg-[#ef6c00] px-6 text-[15px] font-medium whitespace-nowrap">Inventarios</span>
+          ) : (
+            articles.length > 0 && (
+              <span className="flex h-full items-center bg-marca px-6 text-[15px] font-medium whitespace-nowrap">
+                {PESTANAS.find((p) => p.tab === activeTab)?.texto}
+              </span>
+            )
           )}
           <div className="ml-auto flex items-center gap-3 pr-4">
             {esAdmin && (
@@ -941,8 +966,8 @@ export default function App() {
                 Usuarios
               </button>
             )}
-            {articles.length > 0 && <HelpTip clave="cargar" />}
-            {articles.length > 0 && (
+            {articles.length > 0 && modulo === 'cruce' && <HelpTip clave="cargar" />}
+            {articles.length > 0 && modulo === 'cruce' && (
               <button
                 onClick={() => setMostrarCargador((v) => !v)}
                 className="flex items-center gap-2 text-[13px] font-medium text-white/90 hover:text-white"
@@ -958,8 +983,9 @@ export default function App() {
         {/* Contenido */}
         <main className="ml-14 min-w-0 px-4 pt-[60px] pb-8 lg:px-8">
           <div className="mx-auto max-w-[1440px]">
+            {modulo === 'inventarios' && <ModuloInventarios />}
             {/* Carga de datos: panel completo sin datos; desplegable al pulsar "Subir inventario". */}
-            <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'}`}>
+            <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'} ${modulo === 'inventarios' ? 'hidden' : ''}`}>
               <FileUpload
                 onDataLoaded={(data) => {
                   setArticles(data);
@@ -978,7 +1004,7 @@ export default function App() {
                 forzarVisible={mostrarCargador}
               />
             </div>
-            {renderContent()}
+            {modulo === 'cruce' && renderContent()}
           </div>
         </main>
 
