@@ -8,14 +8,15 @@
  *                 que es lo que exige la base para crear cuentas) y devuelve un
  *                 enlace de un solo uso para que la persona ponga su contraseña.
  *  - enlace:      genera un enlace nuevo para crear o cambiar la contraseña.
- *  - cambiar_rol: admin / editor / lector.
+ *  - cambiar_rol: admin / editor / lector / sede (con sus sedes asignadas).
+ *  - sedes:       lista de sedes para asignar al rol "sede".
  *  - quitar:      le quita el acceso al Cruce (la cuenta y Rentabilidad no se tocan).
  * Nunca recibe ni guarda contraseñas: la persona la escribe ella misma al abrir el enlace.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const APP_URL = 'https://cruce-de-inventarios-cobros.vercel.app';
-const ROLES = ['admin', 'editor', 'lector'];
+const ROLES = ['admin', 'editor', 'lector', 'sede'];
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -27,6 +28,15 @@ const json = (body: unknown, status = 200) =>
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+
+/** Deja exactamente estas sedes al usuario (solo aplica al rol "sede"). */
+async function guardarSedes(email: string, rol: string, sedes: string[]) {
+  const { error: e1 } = await admin.from('cruce_accesos_sedes').delete().eq('email', email);
+  if (e1) throw new Error(e1.message);
+  if (rol !== 'sede' || !sedes.length) return;
+  const { error: e2 } = await admin.from('cruce_accesos_sedes').insert(sedes.map((sede) => ({ email, sede })));
+  if (e2) throw new Error(e2.message);
+}
 
 async function buscarUsuario(email: string) {
   const { data, error } = await admin.rpc('cruce_usuario_auth', { p_email: email });
@@ -59,13 +69,27 @@ Deno.serve(async (req) => {
     const accion = String(body.accion ?? '');
     const email = String(body.email ?? '').trim().toLowerCase();
     const rol = String(body.rol ?? 'lector');
-    if (accion !== 'listar' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Correo no válido.' }, 400);
+    const sedes: string[] = Array.isArray(body.sedes)
+      ? [...new Set((body.sedes as unknown[]).map((x) => String(x).trim()).filter(Boolean))]
+      : [];
+    if ((accion === 'crear' || accion === 'cambiar_rol') && rol === 'sede' && !sedes.length)
+      return json({ error: 'Elige al menos una sede para el rol Sede.' }, 400);
+    if (accion !== 'listar' && accion !== 'sedes' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Correo no válido.' }, 400);
     if ((accion === 'crear' || accion === 'cambiar_rol') && !ROLES.includes(rol)) return json({ error: 'Rol no válido.' }, 400);
 
     if (accion === 'listar') {
       const { data, error } = await admin.rpc('cruce_listar_usuarios');
       if (error) throw new Error(error.message);
-      return json({ usuarios: data });
+      const { data: asig } = await admin.from('cruce_accesos_sedes').select('email, sede');
+      const porEmail = new Map<string, string[]>();
+      for (const a of asig ?? []) porEmail.set(a.email, [...(porEmail.get(a.email) ?? []), a.sede]);
+      return json({ usuarios: (data ?? []).map((u: { email: string }) => ({ ...u, sedes: porEmail.get(u.email) ?? [] })) });
+    }
+
+    if (accion === 'sedes') {
+      const { data, error } = await admin.rpc('cruce_sedes_todas');
+      if (error) throw new Error(error.message);
+      return json({ sedes: (data ?? []).map((x: { sede: string }) => x.sede) });
     }
 
     if (accion === 'crear') {
@@ -75,6 +99,7 @@ Deno.serve(async (req) => {
       if (e1) throw new Error(e1.message);
       const { error: e2 } = await admin.from('cruce_accesos').upsert({ email, rol }, { onConflict: 'email' });
       if (e2) throw new Error(e2.message);
+      await guardarSedes(email, rol, sedes);
       const u = await buscarUsuario(email);
       if (u?.activo) return json({ ok: true, yaTeniaCuenta: true });
       return json({ ok: true, enlace: await crearEnlace(email, !!u) });
@@ -95,6 +120,7 @@ Deno.serve(async (req) => {
         : admin.from('cruce_accesos').update({ rol }).eq('email', email);
       const { error } = await q;
       if (error) throw new Error(error.message);
+      if (accion === 'cambiar_rol') await guardarSedes(email, rol, sedes);
       return json({ ok: true });
     }
 
