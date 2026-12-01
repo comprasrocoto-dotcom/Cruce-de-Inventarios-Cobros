@@ -637,7 +637,7 @@ export default function App() {
                             ['UNIDADES', 'Lo contable se cuenta con los dedos.'],
                             ['COPAS', 'Vasos y copas: conteo exacto.'],
                             ['ONZAS', 'El error normal del jigger al servir.'],
-                            ['GRAMOS', 'Mermas de pesaje y porcionado. En %, piso de 100 g.'],
+                            ['GRAMOS', 'Mermas de pesaje y porcionado: exactamente 2,5% del teórico.'],
                           ] as [UnidadMargen, string][]
                         ).map(([u, porQue]) => (
                           <div

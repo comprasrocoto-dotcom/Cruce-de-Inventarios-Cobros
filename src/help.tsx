@@ -617,8 +617,8 @@ export const AYUDAS: Record<
         </P>
         <P>
           <b>Detalle importante del margen porcentual (GRAMOS):</b> la base es el teórico del
-          HORIZONTE filtrado (la suma de |Stock a Fecha| de los inventarios del rango), con piso de
-          100 g. Por eso el mismo producto puede tener margen distinto en dos sedes: manejan
+          HORIZONTE filtrado (la suma de |Stock a Fecha| de los inventarios del rango), sin piso: es
+          exactamente el 2,5%. Por eso el mismo producto puede tener margen distinto en dos sedes: manejan
           volúmenes distintos — al que mueve 40 kg se le perdona más gramaje que al que mueve 2 kg,
           proporcionalmente lo mismo.
         </P>
@@ -878,8 +878,7 @@ export const AYUDAS: Record<
           <P>
             <b>1. Los márgenes de tolerancia — ahora EDITABLES.</b> Cada unidad tiene su regla, con
             dos modos: <b>± fijo</b> (un número de perdón en esa unidad, ej. ±2 onzas) o{' '}
-            <b>% del teórico</b> (proporcional a cuánto se manejó en el horizonte; con piso de 100 g
-            para que teóricos diminutos no colapsen el margen). Los predeterminados al abrir:{' '}
+            <b>% del teórico</b> (proporcional a cuánto se manejó en el horizonte, sin piso). Los predeterminados al abrir:{' '}
             <b>UNIDADES ±0</b> y <b>COPAS ±0</b> (lo contable se cuenta con los dedos),{' '}
             <b>ONZAS ±2</b> (el error del jigger) y <b>GRAMOS 2.5%</b> (mermas de pesaje). Puedes
             jugar: unidades con ±1, gramos fijo en 500 g, onzas al 2% — lo que tu operación decida.
