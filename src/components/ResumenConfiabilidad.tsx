@@ -12,15 +12,15 @@ import { Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, T
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { ArticleSummary } from '../types';
 import { margenLinea } from '../utils/confiabilidad';
+import { ETIQUETA_NIVEL, colorNivel, luzNivel } from '../utils/semaforo';
+import { Semaforo } from './Semaforo';
 
 interface Acum {
   refs: number;
   dif: number;
 }
 const nivel = (a: Acum) => (a.refs ? (1 - a.dif / a.refs) * 100 : 0);
-const colorNivel = (n: number) => (n >= 95 ? '#2e7d32' : n >= 80 ? '#f9a825' : n >= 60 ? '#ef6c00' : '#d32f2f');
-const fondoNivel = (n: number) =>
-  n >= 95 ? 'bg-emerald-100 text-emerald-800' : n >= 80 ? 'bg-yellow-100 text-yellow-800' : n >= 60 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800';
+const fondoNivel = (n: number) => (n >= 95 ? 'bg-emerald-100 text-emerald-800' : n >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800');
 const fechaCorta = (d: Date) => d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short' });
 const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 // Azules del más antiguo (claro) al más reciente (oscuro).
@@ -118,8 +118,11 @@ const BarraNivel: React.FC<{ nombre: string; nivel: number; refs: number; dif: n
   <div>
     <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
       <span className="truncate font-medium text-text-main">{nombre}</span>
-      <span className="shrink-0 font-bold tabular-nums" style={{ color: colorNivel(nivel) }}>
-        {nivel.toFixed(1)}%
+      <span className="flex shrink-0 items-center gap-2">
+        <Semaforo luz={luzNivel(nivel)} etiqueta={ETIQUETA_NIVEL[luzNivel(nivel)]} />
+        <span className="font-bold tabular-nums" style={{ color: colorNivel(nivel) }}>
+          {nivel.toFixed(1)}%
+        </span>
       </span>
     </div>
     <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#eceff1]">

@@ -14,6 +14,8 @@ import { supabase } from '../lib/supabase';
 import type { LineaInventario } from '../lib/inventariosSupabase';
 import { evaluarInventarios, type AlertaLinea } from '../lib/nivelConfiabilidad';
 import { reglaTexto, type ConfigMargenes, type UnidadMargen } from '../utils/confiabilidad';
+import { ETIQUETA_ARTICULO, ETIQUETA_NIVEL, luzArticulo, luzNivel } from '../utils/semaforo';
+import { Semaforo } from './Semaforo';
 import { borrarInventario } from '../lib/subirInventario';
 
 const pesos = (n: number) =>
@@ -28,7 +30,7 @@ const ETIQUETA_ALERTA: Record<Exclude<AlertaLinea, null>, { texto: string; ayuda
   FISICO_CERO: { texto: 'Físico en 0', ayuda: 'Se acabó o no se contó: confirmar con la sede.' },
 };
 const colorNivel = (n: number) =>
-  n >= 95 ? 'bg-emerald-100 text-emerald-800' : n >= 80 ? 'bg-yellow-100 text-yellow-800' : n >= 60 ? 'bg-orange-100 text-orange-800' : 'bg-red-100 text-red-800';
+  n >= 95 ? 'bg-emerald-100 text-emerald-800' : n >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800';
 
 export const NivelConfiabilidad: React.FC<{
   lineas: LineaInventario[];
@@ -135,7 +137,10 @@ export const NivelConfiabilidad: React.FC<{
                   <td className="px-3 py-2 text-right">{i.conDiferencia}</td>
                   <td className="px-3 py-2 text-right">{i.referencias}</td>
                   <td className="px-3 py-2 text-center">
-                    <span className={`inline-block min-w-[3rem] rounded-full px-2 py-0.5 font-black ${colorNivel(i.nivel)}`}>{Math.round(i.nivel)}</span>
+                    <span title={ETIQUETA_NIVEL[luzNivel(i.nivel)]} className={`inline-flex min-w-[3rem] items-center justify-center gap-1.5 rounded-full px-2 py-0.5 font-black ${colorNivel(i.nivel)}`}>
+                      <Semaforo luz={luzNivel(i.nivel)} soloPunto etiqueta={ETIQUETA_NIVEL[luzNivel(i.nivel)]} />
+                      {Math.round(i.nivel)}
+                    </span>
                   </td>
                   {!cc &&
                     ['Cocina', 'Bar'].map((c) => {
@@ -182,6 +187,7 @@ export const NivelConfiabilidad: React.FC<{
                       <table className="w-full text-xs">
                         <thead>
                           <tr className="text-text-secondary">
+                            <th className="text-left py-1 pr-2">Semáforo</th>
                             <th className="text-left py-1">Artículo</th>
                             <th className="text-left">Subfamilia</th>
                             <th className="text-left">Centro de costo</th>
@@ -201,6 +207,9 @@ export const NivelConfiabilidad: React.FC<{
                             .sort((a, b) => Math.abs(b.valorFueraMargen) - Math.abs(a.valorFueraMargen) || Math.abs(b.fueraMargen) - Math.abs(a.fueraMargen))
                             .map((l, k) => (
                               <tr key={k} className="border-t border-brand-border">
+                                <td className="py-1 pr-2">
+                                  <Semaforo luz={luzArticulo(l.fueraMargen)} etiqueta={ETIQUETA_ARTICULO[luzArticulo(l.fueraMargen)]} />
+                                </td>
                                 <td className="py-1">{l.articulo}</td>
                                 <td>{l.subfamilia}</td>
                                 <td>{l.centro_costos}</td>
