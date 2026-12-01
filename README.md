@@ -30,11 +30,13 @@ sobrantes contra el **registro de recetas** para detectar producción sin regist
   2. **Contar por área**: cada producto tiene su centro de costo (Bar, Cocina, Aseo, Empaque) según
      la base que sube el admin en "Base y cíclicos" (`cruce_centros_ref`). Cada usuario de sede
      cuenta solo sus áreas (`cruce_accesos_areas`; sin áreas = todas). Cada cantidad se **suma**.
-     **Semáforo en vivo**: apenas un producto tiene conteo, quien cuenta ve su teórico, diferencia y
-     semáforo (antes de contarlo no ve el teórico; lo controla la RLS de `cruce_conteo_teorico`).
-  3. **Calculadora de licores**: basta el **peso de la botella vacía** (1 g de licor = 1 ml);
-     onzas = ml ÷ 29,57, copas = ml ÷ 150, gramos = peso neto. Si se registra el peso llena, el
-     cálculo es exacto. Los ml de la botella salen del nombre (700 ML, 0,75L…). El nombre del licor
+     **Semáforo en vivo**: apenas un producto tiene conteo, quien cuenta ve SOLO lo contado y el
+     semáforo (`cruce_conteo_semaforo` lo calcula en la base; la sede no recibe teórico ni
+     diferencia mientras está abierto). Cada cantidad guardada se puede **corregir**
+     (`cruce_conteo_corregir_registro`; queda la cantidad original y quién corrigió).
+  3. **Calculadora de licores**: peso de la botella destapada − peso de la botella vacía:
+     1 oz = 31,25 g · 1 copa = 150 ml (vino) · cerveza/barril 1 ml = 1,01 g · gramos = peso neto.
+     Los ml de la botella (para las cerradas) salen del nombre (700 ML, 0,75L…). El nombre del licor
      se empareja aunque esté escrito distinto en HioPOS ("CAMPARI 750" ↔ "CAMPARI 750 ML").
      "Pesos de botellas" permite subir el archivo completo (Referencia, Unidad, Peso vacío).
   4. **Cerrar** (uno solo para todas las áreas; la confirmación muestra lo que falta por área):
