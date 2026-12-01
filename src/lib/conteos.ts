@@ -3,9 +3,12 @@
  *
  * Flujo:
  *  1. Se ABRE el inventario subiendo el stock de HioPOS a la fecha (el teórico).
- *  2. La sede CUENTA a ciegas (no ve el teórico): cada conteo se SUMA a lo ya
- *     contado (bodega + barra, varias botellas, etc.). Los licores se pueden
- *     contar pesando la botella con la calculadora.
+ *  2. La sede CUENTA: cada conteo se SUMA a lo ya contado (bodega + barra,
+ *     varias botellas, etc.). Apenas un artículo tiene conteo, quien cuenta ve
+ *     su diferencia y su semáforo (antes de contarlo no ve el teórico). Cada
+ *     usuario cuenta solo las áreas que tiene asignadas (Bar, Cocina, Aseo,
+ *     Empaque; sin áreas = todas). Los licores se cuentan pesando la botella.
+ *     El inventario puede ser COMPLETO o CÍCLICO (solo la lista semanal).
  *  3. Al CERRAR queda bloqueado, la sede ve sus novedades y el inventario pasa
  *     al Cruce como un documento "APP / n" (entra a confiabilidad y cobros).
  *  4. Solo el administrador puede reabrirlo.
@@ -15,6 +18,7 @@
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 import { aNumero, leerArchivoInventario, parsearCSV, sinTildes, type Formato } from './subirInventario';
+import { tamanoMl } from './emparejarLicor';
 
 export interface ConteoResumen {
   id: number;
@@ -22,6 +26,7 @@ export interface ConteoResumen {
   fecha: string;
   nombre: string;
   estado: 'ABIERTO' | 'CERRADO';
+  tipo: 'COMPLETO' | 'CICLICO';
   creado_por: string;
   creado_en: string;
   cerrado_por: string | null;
@@ -56,9 +61,15 @@ export interface RegistroConteo {
 export interface PesoLicor {
   articulo: string;
   peso_vacio_g: number;
-  peso_lleno_g: number;
-  contenido_ml: number;
+  /** Opcional: con la botella llena el cálculo es exacto; sin ella, 1 g de licor = 1 ml. */
+  peso_lleno_g: number | null;
+  /** Opcional: si falta se lee del nombre (700 ML, 0,75L…). */
+  contenido_ml: number | null;
+  unidad?: string | null;
 }
+
+export const AREAS = ['Bar', 'Cocina', 'Aseo', 'Empaque'] as const;
+export type Area = (typeof AREAS)[number];
 
 /** Fila del stock de HioPOS lista para abrir el inventario. */
 export interface FilaStock {
@@ -92,7 +103,7 @@ const SINONIMOS: [keyof FilaStock | 'ignorar', string[]][] = [
   ['centro_costos', ['centro de costos', 'centro de costo', 'centro costos', 'cc']],
   ['proveedor', ['proveedor']],
   ['costo_unitario', ['coste linea', 'coste l nea', 'coste', 'costo', 'coste medio', 'costo unitario', 'coste unitario', 'ultimo coste', 'precio coste']],
-  ['teorico', ['stock a fecha', 'stock fecha', 'stock', 'stock actual', 'stock teorico', 'existencias', 'existencia', 'cantidad']],
+  ['teorico', ['stock a fecha', 'stock fecha', 'stock', 'stock actual', 'stock teorico', 'existencias', 'existencia', 'cantidad', 'uds', 'unidades']],
   ['almacen', ['almacen', 'almac n', 'sede', 'bodega']],
 ];
 const CAMPO_DE = new Map<string, keyof FilaStock>();
@@ -133,10 +144,13 @@ const matrizAFilas = (matriz: unknown[][], esTexto: boolean): FilaStock[] => {
     return o;
   });
   const formato: Formato = esTexto ? detectarFormato(crudas.flatMap((o) => [o.teorico, o.costo_unitario])) : 'INT';
+  // HioPOS a veces pega la unidad al final de la descripción ("ABSOLUT 700 ML ONZA").
+  const sinUnidad = (art: string, u: string | null) =>
+    u && art.toUpperCase().endsWith(' ' + u.toUpperCase()) ? art.slice(0, -u.length - 1).trim() : art;
   const filas = crudas
     .filter((o) => texto(o.articulo))
     .map((o) => ({
-      articulo: texto(o.articulo)!,
+      articulo: sinUnidad(texto(o.articulo)!.replace(/\s+/g, ' '), texto(o.subarticulo)),
       codigo: texto(o.codigo),
       subarticulo: texto(o.subarticulo),
       familia: texto(o.familia),
@@ -218,14 +232,15 @@ export async function misSedes(): Promise<string[]> {
   return (data ?? []).map((x: { sede: string }) => x.sede);
 }
 
-export async function abrirConteo(sede: string, fecha: string, nombre: string, archivo: string, filas: FilaStock[]): Promise<number> {
-  const items = filas.map(({ almacen: _a, ...f }) => f);
+export async function abrirConteo(sede: string, fecha: string, nombre: string, archivo: string, filas: FilaStock[], tipo: 'COMPLETO' | 'CICLICO' = 'COMPLETO'): Promise<number> {
+  const items = filas.map(({ almacen: _a, fecha: _f, ...f }) => f);
   const { data, error } = await supabase.rpc('cruce_conteo_abrir', {
     p_sede: sede,
     p_fecha: fecha,
     p_nombre: nombre,
     p_archivo: archivo,
     p_items: items,
+    p_tipo: tipo,
   });
   err(error);
   return Number(data);
@@ -235,7 +250,7 @@ export interface DetalleConteo {
   conteo: ConteoResumen;
   items: ItemConteo[];
   registros: RegistroConteo[];
-  /** Teórico por artículo: vacío mientras la sede cuenta (conteo ciego). */
+  /** Teórico por artículo. Mientras está abierto, la sede solo recibe el de lo que ya contó. */
   teorico: Map<number, number>;
 }
 
@@ -321,15 +336,30 @@ export async function eliminarConteo(id: number) {
 
 // ---------- Pesos de botellas ----------
 
+const numONulo = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+
 export async function leerPesos(): Promise<Map<string, PesoLicor>> {
-  const { data, error } = await supabase.from('cruce_licores_peso').select('articulo, peso_vacio_g, peso_lleno_g, contenido_ml');
+  const { data, error } = await supabase.from('cruce_licores_peso').select('articulo, peso_vacio_g, peso_lleno_g, contenido_ml, unidad');
   err(error);
   return new Map(
     (data ?? []).map((p) => [
       p.articulo,
-      { articulo: p.articulo, peso_vacio_g: Number(p.peso_vacio_g), peso_lleno_g: Number(p.peso_lleno_g), contenido_ml: Number(p.contenido_ml) },
+      { articulo: p.articulo, peso_vacio_g: Number(p.peso_vacio_g), peso_lleno_g: numONulo(p.peso_lleno_g), contenido_ml: numONulo(p.contenido_ml), unidad: p.unidad ?? null },
     ])
   );
+}
+
+/** Carga masiva de pesos (archivo con Referencia/Licor, Unidad y Peso vacío). */
+export async function guardarPesos(lista: PesoLicor[]) {
+  const { data: u } = await supabase.auth.getUser();
+  const yo = u.user?.email?.toLowerCase();
+  for (let k = 0; k < lista.length; k += 200) {
+    const { error } = await supabase.from('cruce_licores_peso').upsert(
+      lista.slice(k, k + 200).map((p) => ({ ...p, articulo: p.articulo.toUpperCase(), actualizado_por: yo, updated_at: new Date().toISOString() })),
+      { onConflict: 'articulo' }
+    );
+    err(error);
+  }
 }
 
 export async function guardarPeso(p: PesoLicor) {
@@ -346,9 +376,129 @@ export async function borrarPeso(articulo: string) {
   err(error);
 }
 
+// ---------- Centros de costo por referencia (base de inventarios) ----------
+
+const AREA_DE: Record<string, Area> = { BAR: 'Bar', COCINA: 'Cocina', 'MATERIAL DE ASEO': 'Aseo', ASEO: 'Aseo', 'MATERIAL DE EMPAQUE': 'Empaque', EMPAQUE: 'Empaque' };
+export const areaDe = (v: unknown): Area | null => AREA_DE[String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ')] ?? null;
+
+/** Lee la base (Excel/CSV con Referencia, Artículo y Departamento o Centro de costos). */
+export async function leerBaseCentros(file: File) {
+  let matriz: unknown[][];
+  if (/\.csv$|\.txt$/i.test(file.name)) matriz = parsearCSV((await file.text()).replace(/^\uFEFF/, ''));
+  else {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    matriz = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+  }
+  const iEnc = matriz.findIndex((f) => f.some((c) => sinTildes(String(c ?? '')) === 'referencia'));
+  if (iEnc < 0) throw new Error('No encontré la columna "Referencia".');
+  const enc = matriz[iEnc].map((c) => sinTildes(String(c ?? '')));
+  const iRef = enc.indexOf('referencia');
+  const iArt = enc.findIndex((c) => c === 'articulo' || c === 'descripcion');
+  const iCc = enc.findIndex((c) => ['departamento', 'centro de costos', 'centro de costo', 'area'].includes(c));
+  if (iCc < 0) throw new Error('No encontré la columna del centro de costo ("Departamento" o "Centro de costos").');
+  const porRef = new Map<string, { codigo: string; articulo: string | null; centro_costos: Area }>();
+  let sinArea = 0;
+  for (const f of matriz.slice(iEnc + 1)) {
+    const codigo = String(f[iRef] ?? '').trim().toUpperCase();
+    if (!codigo) continue;
+    const area = areaDe(f[iCc]);
+    if (!area) {
+      sinArea++;
+      continue;
+    }
+    porRef.set(codigo, { codigo, articulo: iArt >= 0 ? texto(f[iArt]) : null, centro_costos: area });
+  }
+  return { filas: [...porRef.values()], sinArea };
+}
+
+export async function guardarCentros(filas: { codigo: string; articulo: string | null; centro_costos: Area }[]) {
+  const { data: u } = await supabase.auth.getUser();
+  const yo = u.user?.email?.toLowerCase();
+  for (let k = 0; k < filas.length; k += 300) {
+    const { error } = await supabase
+      .from('cruce_centros_ref')
+      .upsert(filas.slice(k, k + 300).map((f) => ({ ...f, actualizado_por: yo, updated_at: new Date().toISOString() })), { onConflict: 'codigo' });
+    err(error);
+  }
+  const { data, error } = await supabase.rpc('cruce_aplicar_centros');
+  err(error);
+  return Number(data);
+}
+
+export async function contarCentros(): Promise<Record<string, number>> {
+  const { data, error } = await supabase.from('cruce_centros_ref').select('centro_costos').range(0, 9999);
+  err(error);
+  const r: Record<string, number> = {};
+  for (const x of data ?? []) r[x.centro_costos] = (r[x.centro_costos] ?? 0) + 1;
+  return r;
+}
+
+// ---------- Áreas del usuario ----------
+
+export async function misAreas(): Promise<Area[]> {
+  const { data, error } = await supabase.rpc('cruce_mis_areas');
+  err(error);
+  return (data ?? []) as Area[];
+}
+
+export async function areasDeUsuarios(): Promise<Map<string, Area[]>> {
+  const { data, error } = await supabase.from('cruce_accesos_areas').select('email, area');
+  err(error);
+  const m = new Map<string, Area[]>();
+  for (const r of data ?? []) m.set(r.email, [...(m.get(r.email) ?? []), r.area as Area]);
+  return m;
+}
+
+export async function guardarAreas(email: string, areas: Area[]) {
+  const e = email.toLowerCase();
+  const { error } = await supabase.from('cruce_accesos_areas').delete().eq('email', e);
+  err(error);
+  if (areas.length) {
+    const { error: e2 } = await supabase.from('cruce_accesos_areas').insert(areas.map((area) => ({ email: e, area })));
+    err(e2);
+  }
+}
+
+// ---------- Inventario cíclico ----------
+
+/** Marca de la sede: la marca de la lista cíclica con la que empieza su nombre (ROCOTO, MALANGA…). */
+export const marcaDeSede = (sede: string, marcas: string[]) =>
+  [...marcas].sort((a, b) => b.length - a.length).find((m) => sinTildes(sede).startsWith(sinTildes(m))) ?? null;
+
+export async function leerCiclicos(): Promise<Map<string, { codigo: string; articulo: string | null }[]>> {
+  const { data, error } = await supabase.from('cruce_ciclicos').select('marca, codigo, articulo').order('articulo').range(0, 9999);
+  err(error);
+  const m = new Map<string, { codigo: string; articulo: string | null }[]>();
+  for (const r of data ?? []) m.set(r.marca, [...(m.get(r.marca) ?? []), { codigo: r.codigo, articulo: r.articulo }]);
+  return m;
+}
+
+/** Reemplaza la lista cíclica de una marca con las referencias del archivo. */
+export async function guardarCiclico(marca: string, filas: { codigo: string; articulo: string | null }[]) {
+  const m = marca.trim().toUpperCase();
+  const unicas = [...new Map(filas.filter((f) => f.codigo).map((f) => [f.codigo.toUpperCase(), { marca: m, codigo: f.codigo.toUpperCase(), articulo: f.articulo }])).values()];
+  if (!unicas.length) throw new Error('El archivo no trae referencias.');
+  const { error } = await supabase.from('cruce_ciclicos').delete().eq('marca', m);
+  err(error);
+  for (let k = 0; k < unicas.length; k += 300) {
+    const { error: e2 } = await supabase.from('cruce_ciclicos').insert(unicas.slice(k, k + 300));
+    err(e2);
+  }
+  return unicas.length;
+}
+
+/** Deja del stock solo los productos del cíclico (por referencia; si no hay, por nombre). */
+export function filtrarCiclico(filas: FilaStock[], lista: { codigo: string; articulo: string | null }[]) {
+  const refs = new Set(lista.map((l) => l.codigo.toUpperCase()));
+  const nombres = new Set(lista.map((l) => (l.articulo ?? '').toUpperCase()).filter(Boolean));
+  return filas.filter((f) => (f.codigo && refs.has(f.codigo.toUpperCase())) || nombres.has(f.articulo.toUpperCase()));
+}
+
 // ---------- Calculadora de licores ----------
 
 export const ML_POR_ONZA = 29.5735;
+/** Una copa de vino = 150 ml (decisión del negocio, 01/12/2026). */
+export const ML_POR_COPA = 150;
 
 /** Unidad del artículo para la calculadora. */
 export const unidadCalc = (subarticulo: string | null): 'ONZA' | 'ML' | 'GRAMOS' | 'UNIDADES' | 'COPA' | 'OTRA' => {
@@ -361,32 +511,33 @@ export const unidadCalc = (subarticulo: string | null): 'ONZA' | 'ML' | 'GRAMOS'
   return 'OTRA';
 };
 
+/** Mililitros de la botella: el dato guardado o, si falta, el que dice el nombre. */
+export const contenidoBotella = (peso: Pick<PesoLicor, 'contenido_ml'>, articulo: string) => peso.contenido_ml ?? tamanoMl(articulo);
+
+/** Convierte mililitros de licor a la unidad del artículo. */
+const deMl = (ml: number, unidad: ReturnType<typeof unidadCalc>, contenido: number | null) =>
+  unidad === 'ONZA' ? ml / ML_POR_ONZA : unidad === 'COPA' ? ml / ML_POR_COPA : unidad === 'UNIDADES' ? (contenido ? ml / contenido : NaN) : ml;
+
 /**
  * Cantidad que queda en una botella abierta según su peso.
- *   fracción = (peso actual − peso vacía) ÷ (peso llena − peso vacía)
- *   onzas = fracción × mililitros ÷ 29,5735
- * En UNIDADES devuelve la fracción de botella; en GRAMOS el peso neto.
+ *   licor (g) = peso actual − peso de la botella vacía
+ *   Sin peso de la botella llena: 1 g de licor = 1 ml.
+ *   Con peso de la botella llena: ml = licor ÷ (llena − vacía) × contenido (exacto).
+ *   onzas = ml ÷ 29,57 · copas = ml ÷ 150 · gramos = licor en g.
  */
-export function calcularBotella(peso: PesoLicor, pesoActual: number, unidad: ReturnType<typeof unidadCalc>) {
-  const neto = pesoActual - peso.peso_vacio_g;
-  const fraccion = Math.max(0, neto / (peso.peso_lleno_g - peso.peso_vacio_g));
-  const valor =
-    unidad === 'ONZA'
-      ? (fraccion * peso.contenido_ml) / ML_POR_ONZA
-      : unidad === 'ML'
-        ? fraccion * peso.contenido_ml
-        : unidad === 'GRAMOS'
-          ? Math.max(0, neto)
-          : fraccion;
-  return { neto, fraccion, valor: Math.round(valor * 100) / 100 };
+export function calcularBotella(peso: PesoLicor, pesoActual: number, unidad: ReturnType<typeof unidadCalc>, articulo = peso.articulo) {
+  const neto = Math.max(0, pesoActual - peso.peso_vacio_g);
+  const contenido = contenidoBotella(peso, articulo);
+  const exacto = peso.peso_lleno_g && contenido && peso.peso_lleno_g > peso.peso_vacio_g;
+  const ml = exacto ? (neto / (peso.peso_lleno_g! - peso.peso_vacio_g)) * contenido! : neto;
+  const valor = unidad === 'GRAMOS' ? neto : deMl(ml, unidad, contenido);
+  return { neto, ml, valor: Math.round(valor * 100) / 100 };
 }
 
-/** Cantidad de una botella llena (cerrada) en la unidad del artículo. */
-export const botellaLlena = (peso: PesoLicor, unidad: ReturnType<typeof unidadCalc>) =>
-  unidad === 'ONZA'
-    ? Math.round((peso.contenido_ml / ML_POR_ONZA) * 100) / 100
-    : unidad === 'ML'
-      ? peso.contenido_ml
-      : unidad === 'GRAMOS'
-        ? peso.peso_lleno_g - peso.peso_vacio_g
-        : 1;
+/** Cantidad de una botella llena (cerrada) en la unidad del artículo; NaN si no se sabe el contenido. */
+export const botellaLlena = (peso: PesoLicor, unidad: ReturnType<typeof unidadCalc>, articulo = peso.articulo) => {
+  if (unidad === 'UNIDADES') return 1;
+  const contenido = contenidoBotella(peso, articulo);
+  if (unidad === 'GRAMOS') return peso.peso_lleno_g ? peso.peso_lleno_g - peso.peso_vacio_g : contenido ?? NaN;
+  return contenido ? Math.round(deMl(contenido, unidad, contenido) * 100) / 100 : NaN;
+};

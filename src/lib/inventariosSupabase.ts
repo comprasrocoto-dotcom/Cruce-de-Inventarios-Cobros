@@ -51,9 +51,20 @@ async function leerMapaCC(): Promise<Map<string, string>> {
   return new Map((data ?? []).map((r) => [String(r.subfamilia).trim().toUpperCase(), String(r.centro_costos)]));
 }
 
+/** Centro de costo por referencia (base de inventarios): solo Bar/Cocina cuentan para el Cruce. */
+async function leerMapaRef(): Promise<Map<string, string>> {
+  const m = new Map<string, string>();
+  for (let desde = 0; ; desde += PAGINA) {
+    const { data, error } = await supabase.from('cruce_centros_ref').select('codigo, centro_costos').range(desde, desde + PAGINA - 1);
+    if (error) return m; // si la tabla no responde, se sigue con la regla anterior
+    for (const r of data ?? []) if (r.centro_costos === 'Bar' || r.centro_costos === 'Cocina') m.set(String(r.codigo).toUpperCase(), r.centro_costos);
+    if (!data || data.length < PAGINA) return m;
+  }
+}
+
 /** Lee todas las líneas en páginas de 1000 (límite de la API de Supabase). */
 export async function leerLineas(): Promise<LineaInventario[]> {
-  const mapa = await leerMapaCC();
+  const [mapa, porRef] = await Promise.all([leerMapaCC(), leerMapaRef()]);
   const filas: LineaInventario[] = [];
   for (let desde = 0; ; desde += PAGINA) {
     const { data, error } = await supabase
@@ -70,7 +81,8 @@ export async function leerLineas(): Promise<LineaInventario[]> {
         almacen: String(r.almacen ?? ''),
         familia: (r.familia as string) ?? null,
         subfamilia: (r.subfamilia as string) ?? null,
-        centro_costos: normalizarCC(r.centro_costos as string, (r.subfamilia as string) ?? null, mapa),
+        centro_costos:
+          porRef.get(String(r.codigo ?? '').toUpperCase()) ?? normalizarCC(r.centro_costos as string, (r.subfamilia as string) ?? null, mapa),
         proveedor: (r.proveedor as string) ?? null,
         articulo: String(r.articulo ?? ''),
         codigo: (r.codigo as string) ?? null,
