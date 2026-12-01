@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ArrowLeft, Loader2, Save, Search, Trash2, Upload } from 'lucide-react';
 import { useRol } from '../AuthGate';
-import { borrarPeso, buscarCatalogo, contenidoBotella, guardarPeso, guardarPesos, leerPesos, ML_POR_ONZA, type PesoLicor } from '../../lib/conteos';
+import { borrarPeso, buscarCatalogo, contenidoBotella, G_POR_ONZA, guardarPeso, guardarPesos, leerPesos, type PesoLicor } from '../../lib/conteos';
 import { parsearCSV, sinTildes } from '../../lib/subirInventario';
 
 /** Lee el archivo de pesos: columnas Referencia/Licor, Unidad de medida (opcional), Peso vacío, y opcionales Peso lleno y ml. */
@@ -139,7 +139,7 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
         <div>
           <h2 className="text-[19px] font-medium text-tinta">Pesos de botellas</h2>
           <p className="text-xs text-text-secondary">
-            La calculadora resta el peso de la botella vacía: 1 g de licor = 1 ml; onzas = ml ÷ 29,57; copas = ml ÷ 150. Si además está el peso llena, el cálculo es exacto.
+            La calculadora resta el peso de la botella vacía y convierte: 1 oz = 31,25 g · 1 copa = 150 ml (vino) · cerveza/barril 1 ml = 1,01 g.
           </p>
         </div>
       </div>
@@ -169,10 +169,6 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
             <label className="text-xs text-text-secondary">
               Vacía (g) *
               <input inputMode="decimal" value={nuevo.vacio} onChange={(e) => setNuevo({ ...nuevo, vacio: e.target.value })} className={`mt-1 block w-24 ${campo}`} />
-            </label>
-            <label className="text-xs text-text-secondary">
-              Llena (g), opcional
-              <input inputMode="decimal" value={nuevo.lleno} onChange={(e) => setNuevo({ ...nuevo, lleno: e.target.value })} className={`mt-1 block w-24 ${campo}`} />
             </label>
             <label className="text-xs text-text-secondary">
               Ml, opcional
@@ -209,7 +205,6 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
               <tr className="text-left text-xs">
                 <th className="px-3 py-2">Licor</th>
                 <th className="px-3 py-2 text-right">Vacía (g)</th>
-                <th className="px-3 py-2 text-right">Llena (g)</th>
                 <th className="px-3 py-2">Unidad</th>
                 <th className="px-3 py-2 text-right">Ml</th>
                 <th className="px-3 py-2 text-right">Onzas por botella</th>
@@ -221,7 +216,6 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
                 <tr key={p.articulo} className="border-b border-linea">
                   <td className="px-3 py-2">{p.articulo}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt(p.peso_vacio_g)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{p.peso_lleno_g ? fmt(p.peso_lleno_g) : '—'}</td>
                   <td className="px-3 py-2 text-xs text-text-secondary">{p.unidad ?? ''}</td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {(() => {
@@ -229,7 +223,7 @@ export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) 
                       return c ? (p.contenido_ml ? fmt(c) : <span title="Leído del nombre">{fmt(c)}*</span>) : '—';
                     })()}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{(() => { const c = contenidoBotella(p, p.articulo); return c ? fmt(c / ML_POR_ONZA) : '—'; })()}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{(() => { const c = contenidoBotella(p, p.articulo); return c ? fmt(c / G_POR_ONZA) : '—'; })()}</td>
                   {editable && (
                     <td className="px-3 py-2 text-right">
                       <button

@@ -2,15 +2,16 @@
  * Un inventario de una sede.
  *  - ABIERTO: se cuenta artículo por artículo; cada cantidad se SUMA a lo ya
  *    contado. Cada usuario ve y cuenta solo sus áreas (Bar, Cocina, Aseo,
- *    Empaque). Apenas un artículo tiene conteo se ve su diferencia y su
- *    semáforo (antes no se ve el teórico). Licores con calculadora.
+ *    Empaque). Apenas un artículo tiene conteo se ve SOLO lo contado y su
+ *    semáforo (ni teórico ni diferencia). Cada cantidad guardada se puede
+ *    corregir (queda la original). Licores con calculadora.
  *  - CERRADO: nadie de la sede puede modificarlo; se ven las novedades con los
  *    mismos márgenes del cobro y el nivel de confiabilidad. Solo el
  *    administrador puede reabrirlo.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { ArrowLeft, Calculator, ChevronDown, ChevronRight, Download, Loader2, Lock, Plus, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowLeft, Calculator, Check, ChevronDown, ChevronRight, Download, Loader2, Lock, Pencil, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { useRol } from '../AuthGate';
 import { supabase } from '../../lib/supabase';
 import {
@@ -18,6 +19,7 @@ import {
   borrarRegistro,
   buscarCatalogo,
   cerrarConteo,
+  corregirRegistro,
   leerDetalle,
   leerPesos,
   misAreas,
@@ -40,20 +42,108 @@ const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).to
 const hora = (s: string) => new Date(s).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (s: string) => Number(String(s).replace(',', '.'));
 
+/** Una cantidad guardada: se puede corregir (si hubo error al digitar) o quitar. */
+const RegistroFila: React.FC<{
+  r: DetalleConteo['registros'][number];
+  puedeContar: boolean;
+  onCorregir: (id: number, cantidad: number) => Promise<void>;
+  onBorrar: (id: number) => Promise<void>;
+}> = ({ r, puedeContar, onCorregir, onBorrar }) => {
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(String(r.cantidad));
+  const [error, setError] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const guardar = async () => {
+    const n = num(valor);
+    if (valor.trim() === '' || !Number.isFinite(n) || n < 0) return setError('Cantidad no válida');
+    setOcupado(true);
+    setError(null);
+    try {
+      await onCorregir(r.id, n);
+      setEditando(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <li className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+      {editando ? (
+        <>
+          <input
+            autoFocus
+            inputMode="decimal"
+            value={valor}
+            onChange={(e) => setValor(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') guardar();
+              if (e.key === 'Escape') setEditando(false);
+            }}
+            aria-label="Cantidad corregida"
+            className="h-8 w-24 rounded-sm border border-marca px-2 text-right text-sm tabular-nums"
+          />
+          <button onClick={guardar} disabled={ocupado} className="flex h-8 items-center gap-1 rounded-sm bg-marca px-2.5 font-medium text-white disabled:opacity-50">
+            {ocupado ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Guardar
+          </button>
+          <button onClick={() => setEditando(false)} className="h-8 px-1.5">
+            Cancelar
+          </button>
+        </>
+      ) : (
+        <span className="w-16 text-right font-medium tabular-nums text-text-main">+{fmt(r.cantidad)}</span>
+      )}
+      <span>
+        {hora(r.registrado_en)} · {r.registrado_por}
+        {r.corregido_en && r.cantidad_original != null && (
+          <span className="ml-1 text-[#6a1b9a]">
+            · corregido de {fmt(r.cantidad_original)} por {r.corregido_por}
+          </span>
+        )}
+        {r.detalle?.calculadora ? (
+          <span className="ml-1 text-[#a84300]">
+            · calculadora: {String(r.detalle.botellas_cerradas ?? 0)} cerradas
+            {(r.detalle.pesos_g as number[] | undefined)?.length ? ` + pesadas ${(r.detalle.pesos_g as number[]).map((g) => `${fmt(g)} g`).join(', ')}` : ''}
+          </span>
+        ) : null}
+      </span>
+      {error && <span className="text-[#d32f2f]">{error}</span>}
+      {puedeContar && !editando && (
+        <span className="ml-auto flex gap-1">
+          <button
+            onClick={() => {
+              setValor(String(r.cantidad));
+              setEditando(true);
+            }}
+            className="flex h-7 items-center gap-1 rounded-sm border border-linea px-2 text-marca hover:bg-marca-suave"
+            title="Corregir esta cantidad"
+          >
+            <Pencil className="h-3.5 w-3.5" /> Corregir
+          </button>
+          <button onClick={() => onBorrar(r.id)} className="flex h-7 items-center rounded-sm border border-linea px-1.5 hover:text-[#d32f2f]" title="Quitar este conteo" aria-label="Quitar este conteo">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </span>
+      )}
+    </li>
+  );
+};
+
 /** Fila de conteo de un artículo (inventario abierto). */
 const FilaConteo: React.FC<{
   item: ItemConteo;
   contado: number | undefined;
   registros: DetalleConteo['registros'];
   teorico?: number;
-  /** Resultado en vivo del artículo ya contado: diferencia, margen y semáforo. */
-  vivo?: { dif: number; margen: number; luz: Luz };
+  /** Semáforo del artículo ya contado (sin teórico ni diferencia). */
+  luz?: Luz;
   conCalculadora: boolean;
   puedeContar: boolean;
   onSumar: (cantidad: number) => Promise<void>;
   onCalculadora: () => void;
   onBorrar: (id: number) => Promise<void>;
-}> = ({ item, contado, registros, teorico, vivo, conCalculadora, puedeContar, onSumar, onCalculadora, onBorrar }) => {
+  onCorregir: (id: number, cantidad: number) => Promise<void>;
+}> = ({ item, contado, registros, teorico, luz, conCalculadora, puedeContar, onSumar, onCalculadora, onBorrar, onCorregir }) => {
   const [valor, setValor] = useState('');
   const [abierto, setAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -77,7 +167,7 @@ const FilaConteo: React.FC<{
   return (
     <div
       className={`border-b border-linea px-3 py-2.5 ${contado === undefined ? '' : 'bg-[#f1f8fe]/60'}`}
-      style={vivo ? { boxShadow: `inset 4px 0 0 ${vivo.luz === 'verde' ? '#2e7d32' : vivo.luz === 'amarillo' ? '#f9a825' : '#d32f2f'}` } : undefined}
+      style={luz ? { boxShadow: `inset 4px 0 0 ${luz === 'verde' ? '#2e7d32' : luz === 'amarillo' ? '#f9a825' : '#d32f2f'}` } : undefined}
     >
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={() => setAbierto(!abierto)} className="flex min-w-[220px] flex-1 items-start gap-1.5 text-left" aria-expanded={abierto}>
@@ -102,21 +192,17 @@ const FilaConteo: React.FC<{
             <span className="block text-sm tabular-nums text-text-main">{fmt(teorico)}</span>
           </span>
         )}
-        {vivo && (
-          <span className="w-24 text-right text-[11px] text-text-secondary" title={vivo.margen ? `Margen ±${fmt(vivo.margen)}` : 'Sin margen: debe cuadrar exacto'}>
-            Diferencia
-            <span className={`block text-sm font-bold tabular-nums ${vivo.dif < 0 ? 'text-[#d32f2f]' : vivo.dif > 0 ? 'text-[#2e7d32]' : 'text-text-main'}`}>
-              {vivo.dif > 0 ? '+' : ''}
-              {fmt(vivo.dif)}
-            </span>
-          </span>
-        )}
-        {vivo && <Semaforo luz={vivo.luz} etiqueta={ETIQUETA_ARTICULO[vivo.luz]} />}
+        {luz && <Semaforo luz={luz} etiqueta={ETIQUETA_ARTICULO[luz]} />}
         <span className="w-24 text-right text-[11px] text-text-secondary">
           Contado
           <span className={`block text-sm font-bold tabular-nums ${contado === undefined ? 'text-text-muted' : 'text-tinta-2'}`}>
             {contado === undefined ? '—' : fmt(contado)}
           </span>
+          {registros.length > 0 && (
+            <button onClick={() => setAbierto(!abierto)} className="text-[11px] text-marca hover:underline">
+              {abierto ? 'Ocultar' : registros.length > 1 ? `Ver / corregir (${registros.length})` : 'Ver / corregir'}
+            </button>
+          )}
         </span>
         {puedeContar && <div className="flex items-center gap-1.5">
           <input
@@ -158,23 +244,7 @@ const FilaConteo: React.FC<{
       {abierto && registros.length > 0 && (
         <ul className="mt-2 space-y-1 pl-6">
           {registros.map((r) => (
-            <li key={r.id} className="flex items-center gap-2 text-xs text-text-secondary">
-              <span className="w-16 text-right font-medium tabular-nums text-text-main">+{fmt(r.cantidad)}</span>
-              <span>
-                {hora(r.registrado_en)} · {r.registrado_por}
-                {r.detalle?.calculadora ? (
-                  <span className="ml-1 text-[#a84300]">
-                    · calculadora: {String(r.detalle.botellas_cerradas ?? 0)} cerradas
-                    {(r.detalle.pesos_g as number[] | undefined)?.length ? ` + pesadas ${(r.detalle.pesos_g as number[]).map((g) => `${fmt(g)} g`).join(', ')}` : ''}
-                  </span>
-                ) : null}
-              </span>
-              {puedeContar && (
-                <button onClick={() => onBorrar(r.id)} className="ml-auto text-text-secondary hover:text-[#d32f2f]" title="Quitar este conteo" aria-label="Quitar este conteo">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </li>
+            <RegistroFila key={r.id} r={r} puedeContar={puedeContar} onCorregir={onCorregir} onBorrar={onBorrar} />
           ))}
         </ul>
       )}
@@ -326,8 +396,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
 
   // ----- Evaluación por artículo (en vivo mientras se cuenta; completa al cerrar) -----
   const evaluadas = items
-    .filter((i) => !abierto || contado.has(i.id))
-    .filter((i) => d.teorico.has(i.id) || !abierto)
+    .filter(() => !abierto)
     .map((i) => {
       const teo = d.teorico.get(i.id) ?? 0;
       const fis = contado.get(i.id) ?? 0;
@@ -354,8 +423,11 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
   const sobrante = conDif.filter((x) => x.fuera > 0).reduce((s, x) => s + x.valorFuera, 0);
   const cuentaLuz: Record<Luz, number> = { verde: 0, amarillo: 0, rojo: 0 };
   evaluadas.forEach((x) => cuentaLuz[luzArticulo(x.fuera)]++);
-  const evalPorItem = new Map<number, (typeof evaluadas)[number]>();
-  for (const x of evaluadas) evalPorItem.set(x.i.id, x);
+  // En vivo (abierto): semáforo que manda la base, solo de lo contado en las áreas visibles.
+  const lucesVivas = items.map((i) => d.luces.get(i.id)).filter(Boolean) as Luz[];
+  const cuentaViva: Record<Luz, number> = { verde: 0, amarillo: 0, rojo: 0 };
+  lucesVivas.forEach((l) => cuentaViva[l]++);
+  const nivelVivo = lucesVivas.length ? (cuentaViva.verde / lucesVivas.length) * 100 : 0;
   const tablaNovedades = (verTodos ? evaluadas : conDif).sort((a, b) => Math.abs(b.valorFuera) - Math.abs(a.valorFuera) || Math.abs(b.fuera) - Math.abs(a.fuera));
 
   const descargar = () => {
@@ -459,15 +531,15 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
         <div className="h-2.5 overflow-hidden rounded-full bg-[#eceff1]">
           <div className="h-full rounded-full bg-marca" style={{ width: `${items.length ? (nContados / items.length) * 100 : 0}%` }} />
         </div>
-        {abierto && evaluadas.length > 0 && (
+        {abierto && lucesVivas.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-linea pt-3 text-xs">
             <span className="font-medium text-text-main">Así va lo contado:</span>
-            <SemaforoTriple luz={luzNivel(nivel)} />
-            <span className="font-bold tabular-nums" style={{ color: colorNivel(nivel) }}>
-              {nivel.toFixed(1)}% {ETIQUETA_NIVEL[luzNivel(nivel)]}
+            <SemaforoTriple luz={luzNivel(nivelVivo)} />
+            <span className="font-bold tabular-nums" style={{ color: colorNivel(nivelVivo) }}>
+              {nivelVivo.toFixed(1)}% {ETIQUETA_NIVEL[luzNivel(nivelVivo)]}
             </span>
             {(['verde', 'amarillo', 'rojo'] as Luz[]).map((l) => (
-              <Semaforo key={l} luz={l} etiqueta={`${ETIQUETA_ARTICULO[l]}: ${cuentaLuz[l]}`} />
+              <Semaforo key={l} luz={l} etiqueta={`${ETIQUETA_ARTICULO[l]}: ${cuentaViva[l]}`} />
             ))}
           </div>
         )}
@@ -611,11 +683,8 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 item={i}
                 contado={contado.get(i.id)}
                 registros={regsPorItem.get(i.id) ?? []}
-                teorico={verTeorico || (contado.has(i.id) && d.teorico.has(i.id)) ? d.teorico.get(i.id) ?? 0 : undefined}
-                vivo={(() => {
-                  const e = evalPorItem.get(i.id);
-                  return e && contado.has(i.id) ? { dif: e.dif, margen: e.margen, luz: luzArticulo(e.fuera) } : undefined;
-                })()}
+                teorico={verTeorico ? d.teorico.get(i.id) ?? 0 : undefined}
+                luz={contado.has(i.id) ? d.luces.get(i.id) : undefined}
                 puedeContar={puedeContar}
                 conCalculadora={puedeContar && conCalc(i)}
                 onSumar={async (n) => {
@@ -624,6 +693,10 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 }}
                 onCalculadora={() => setCalc(i)}
                 onBorrar={(rid) => accion(() => borrarRegistro(rid))}
+                onCorregir={async (rid, n) => {
+                  await corregirRegistro(rid, n);
+                  await cargar();
+                }}
               />
             ))}
             {!lista.length && <p className="py-8 text-center text-sm text-text-secondary">No hay artículos con ese filtro.</p>}

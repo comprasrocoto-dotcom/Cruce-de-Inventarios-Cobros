@@ -1,8 +1,7 @@
 /**
  * Calculadora de licores: la sede pesa cada botella abierta y la app resta el
- * peso de la botella vacía y lo convierte a la unidad del artículo (1 g de
- * licor = 1 ml; onzas = ml ÷ 29,57; copas = ml ÷ 150; gramos = peso neto).
- * Si además se conoce el peso de la botella llena, el cálculo es exacto.
+ * peso de la botella vacía y lo convierte con la fórmula del negocio:
+ * 1 oz = 31,25 g · 1 copa = 150 ml (vino) · cerveza/barril 1 ml = 1,01 g.
  * Las botellas cerradas se cuentan enteras. El total se SUMA al conteo.
  */
 import React, { useMemo, useState } from 'react';
@@ -26,7 +25,6 @@ export const CalculadoraLicor: React.FC<{
 }> = ({ item, peso, puedeGuardarPeso, onSumar, onPesoGuardado, onCerrar }) => {
   const unidad = unidadCalc(item.subarticulo);
   const [vacio, setVacio] = useState(peso ? String(peso.peso_vacio_g) : '');
-  const [lleno, setLleno] = useState(peso?.peso_lleno_g ? String(peso.peso_lleno_g) : '');
   const [ml, setMl] = useState(() => {
     const c = peso ? contenidoBotella(peso, item.articulo) : contenidoBotella({ contenido_ml: null }, item.articulo);
     return c ? String(c) : '';
@@ -41,11 +39,10 @@ export const CalculadoraLicor: React.FC<{
   // Solo el peso de la botella vacía es obligatorio; llena y ml son opcionales.
   const datos: PesoLicor | null = useMemo(() => {
     const v = num(vacio);
-    const l = lleno.trim() ? num(lleno) : null;
     const c = ml.trim() ? num(ml) : null;
-    if (!(v > 0) || (l !== null && !(l > v)) || (c !== null && !(c > 0))) return null;
-    return { articulo: (peso?.articulo ?? item.articulo).toUpperCase(), peso_vacio_g: v, peso_lleno_g: l, contenido_ml: c };
-  }, [vacio, lleno, ml, item.articulo, peso?.articulo]);
+    if (!(v > 0) || (c !== null && !(c > 0))) return null;
+    return { articulo: (peso?.articulo ?? item.articulo).toUpperCase(), peso_vacio_g: v, peso_lleno_g: null, contenido_ml: c };
+  }, [vacio, ml, item.articulo, peso?.articulo]);
 
   const abiertas = datos ? pesos.map((g) => ({ g, ...calcularBotella(datos, g, unidad, item.articulo) })) : [];
   const nCerradas = Math.max(0, Math.floor(num(cerradas) || 0));
@@ -63,7 +60,7 @@ export const CalculadoraLicor: React.FC<{
   };
 
   const sumar = async () => {
-    if (!datos) return setError('Falta el peso de la botella vacía (y si escribes la llena, debe pesar más que la vacía).');
+    if (!datos) return setError('Falta el peso de la botella vacía.');
     if (unidad === 'OTRA') return setError(`La calculadora no convierte a "${item.subarticulo}". Cuenta este artículo a mano.`);
     if (faltaContenido) return setError('Escribe cuántos ml trae la botella: hace falta para las botellas cerradas.');
     if (!nCerradas && !pesos.length) return setError('Agrega al menos una botella (cerrada o pesada).');
@@ -81,7 +78,7 @@ export const CalculadoraLicor: React.FC<{
         peso_vacio_g: datos.peso_vacio_g,
         peso_lleno_g: datos.peso_lleno_g,
         contenido_ml: datos.contenido_ml,
-        regla: datos.peso_lleno_g ? 'llena-vacia' : '1g=1ml',
+        regla: '1oz=31.25g; copa=150ml; cerveza 1ml=1.01g',
       });
       onCerrar();
     } catch (e) {
@@ -121,14 +118,10 @@ export const CalculadoraLicor: React.FC<{
             <p className="mb-2 text-xs font-medium text-text-main">
               Datos de la botella {peso ? `(registrados${peso.articulo !== item.articulo.toUpperCase() ? ` como "${peso.articulo}"` : ''})` : '(no registrados: escribe al menos el peso vacía)'}
             </p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <label className="text-[11px] text-text-secondary">
                 Vacía (g) *
                 <input inputMode="decimal" value={vacio} onChange={(e) => setVacio(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} className={campo} />
-              </label>
-              <label className="text-[11px] text-text-secondary">
-                Llena (g), opcional
-                <input inputMode="decimal" value={lleno} onChange={(e) => setLleno(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} placeholder="—" className={campo} />
               </label>
               <label className="text-[11px] text-text-secondary">
                 Contenido (ml)
@@ -137,7 +130,7 @@ export const CalculadoraLicor: React.FC<{
             </div>
             {datos && (
               <p className="mt-2 text-[11px] text-text-secondary">
-                {datos.peso_lleno_g ? 'Cálculo exacto con el peso de la botella llena.' : 'Se toma 1 g de licor = 1 ml.'}
+                1 oz = 31,25 g · 1 copa = 150 ml · cerveza/barril 1 ml = 1,01 g.
                 {Number.isFinite(porLlena) && ` Botella llena = ${fmt(porLlena)} ${NOMBRE_UNIDAD[unidad]}.`}
               </p>
             )}
@@ -157,7 +150,7 @@ export const CalculadoraLicor: React.FC<{
 
           {/* Botellas abiertas */}
           <div>
-            <p className="text-xs text-text-secondary">Peso de cada botella abierta (g), con la tapa como se pesó la vacía</p>
+            <p className="text-xs text-text-secondary">Peso de cada botella destapada (g). La báscula en ceros (TARA) antes de ponerla.</p>
             <div className="mt-1 flex gap-2">
               <input
                 inputMode="decimal"
