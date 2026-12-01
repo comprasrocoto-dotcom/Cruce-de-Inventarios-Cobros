@@ -24,13 +24,21 @@ sobrantes contra el **registro de recetas** para detectar producción sin regist
 - Botón naranja **Inventarios** en el riel. Cada sede cuenta aquí su inventario:
   1. **Abrir**: sede + fecha + stock de HioPOS a esa fecha (CSV/Excel: informe de stock o el de
      inventario de 13 columnas; si trae varias fechas se usa la más reciente por almacén).
-  2. **Contar a ciegas**: la sede no ve el teórico. Cada cantidad se **suma** a lo ya contado
-     (bodega + barra, varias personas). Se puede quitar un conteo propio mientras esté abierto.
-     Artículos que no venían en el stock se agregan con teórico 0.
-  3. **Calculadora de licores**: botellas cerradas × contenido + cada botella abierta pesada:
-     `(peso − vacía) ÷ (llena − vacía) × ml ÷ 29,5735` onzas. Los pesos por licor están en
-     "Pesos de botellas" (`cruce_licores_peso`; los editan admin/editor).
-  4. **Cerrar**: queda bloqueado (la base rechaza cualquier cambio), la sede ve sus novedades con
+  1b. **Tipo**: *Cíclico semanal* (solo los productos de la lista cíclica de la marca: ROCOTO,
+     MALANGA… en `cruce_ciclicos`; se puede subir el stock completo y la app deja solo los de la
+     lista) o *Completo*. También lee el informe "Referencia · Descripción · Uds. · Formato · Coste".
+  2. **Contar por área**: cada producto tiene su centro de costo (Bar, Cocina, Aseo, Empaque) según
+     la base que sube el admin en "Base y cíclicos" (`cruce_centros_ref`). Cada usuario de sede
+     cuenta solo sus áreas (`cruce_accesos_areas`; sin áreas = todas). Cada cantidad se **suma**.
+     **Semáforo en vivo**: apenas un producto tiene conteo, quien cuenta ve su teórico, diferencia y
+     semáforo (antes de contarlo no ve el teórico; lo controla la RLS de `cruce_conteo_teorico`).
+  3. **Calculadora de licores**: basta el **peso de la botella vacía** (1 g de licor = 1 ml);
+     onzas = ml ÷ 29,57, copas = ml ÷ 150, gramos = peso neto. Si se registra el peso llena, el
+     cálculo es exacto. Los ml de la botella salen del nombre (700 ML, 0,75L…). El nombre del licor
+     se empareja aunque esté escrito distinto en HioPOS ("CAMPARI 750" ↔ "CAMPARI 750 ML").
+     "Pesos de botellas" permite subir el archivo completo (Referencia, Unidad, Peso vacío).
+  4. **Cerrar** (uno solo para todas las áreas; la confirmación muestra lo que falta por área):
+     queda bloqueado (la base rechaza cualquier cambio), la sede ve sus novedades con
      los márgenes del cobro y el inventario pasa al Cruce como el documento `APP / n` (cuenta como
      conteo físico en confiabilidad y cobros). Solo el **administrador** puede reabrir (sale del
      Cruce hasta volver a cerrar) o eliminar.
