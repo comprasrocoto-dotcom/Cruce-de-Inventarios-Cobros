@@ -1,9 +1,10 @@
 /**
  * Módulo de Inventarios: lista de inventarios por sede, abrir uno nuevo con el
- * stock de HioPOS, entrar a contar / ver novedades y los pesos de botellas.
+ * stock de HioPOS, entrar a contar / ver novedades, el calendario de
+ * inventarios programados y los pesos de botellas.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, FileDown, FileUp, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
+import { BellRing, CalendarDays, ClipboardList, FileDown, FileUp, List, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
 import { useRol } from '../AuthGate';
 import {
   abrirConteo,
@@ -11,35 +12,40 @@ import {
   eliminarConteo,
   filtrarCiclico,
   filtrarPorSede,
+  leerCalendario,
   leerCiclicos,
   leerStockHioPOS,
   listarConteos,
   marcaDeSede,
   misSedes,
+  vincularProgramacion,
   type ConteoResumen,
+  type EventoCalendario,
   type FilaStock,
 } from '../../lib/conteos';
 import { ConteoDetalle } from './ConteoDetalle';
 import { PesosBotellas } from './PesosBotellas';
 import { BaseInventarios } from './BaseInventarios';
 import { EstadoChip } from './EstadoChip';
+import { CalendarioInventarios } from './CalendarioInventarios';
 
 const hoyBogota = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 const fechaLarga = (f: string) =>
   new Date(`${f}T12:00:00`).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
 
-/** Formulario para abrir un inventario subiendo el stock de HioPOS. */
-const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => void; onCancelar: () => void }> = ({
+/** Formulario para abrir un inventario subiendo el stock de HioPOS (libre o desde el calendario). */
+const AbrirInventario: React.FC<{ sedes: string[]; programado?: EventoCalendario | null; onAbierto: (id: number) => void; onCancelar: () => void }> = ({
   sedes,
+  programado,
   onAbierto,
   onCancelar,
 }) => {
-  const [sede, setSede] = useState(sedes.length === 1 ? sedes[0] : '');
-  const [fecha, setFecha] = useState(hoyBogota());
-  const [nombre, setNombre] = useState('');
+  const [sede, setSede] = useState(programado?.sede ?? (sedes.length === 1 ? sedes[0] : ''));
+  const [fecha, setFecha] = useState(programado?.fecha ?? hoyBogota());
+  const [nombre, setNombre] = useState(programado?.nombre ?? '');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [filas, setFilas] = useState<FilaStock[] | null>(null);
-  const [tipo, setTipo] = useState<'COMPLETO' | 'CICLICO'>('CICLICO');
+  const [tipo, setTipo] = useState<'COMPLETO' | 'CICLICO'>(programado?.tipo ?? 'CICLICO');
   const [ciclicos, setCiclicos] = useState<Awaited<ReturnType<typeof leerCiclicos>> | null>(null);
   useEffect(() => {
     leerCiclicos().then(setCiclicos).catch(() => setCiclicos(new Map()));
@@ -84,7 +90,9 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
     setOcupado(true);
     setError(null);
     try {
-      onAbierto(await abrirConteo(sede, fecha, nombre.trim(), archivo.name, filasSede, tipo));
+      const id = await abrirConteo(sede, fecha, nombre.trim(), archivo.name, filasSede, tipo);
+      if (programado?.programacion_id) await vincularProgramacion(id, programado.programacion_id, programado.fecha);
+      onAbierto(id);
     } catch (er) {
       setError((er as Error).message);
     } finally {
@@ -95,8 +103,14 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
   const campo = 'mt-1 h-9 w-full rounded-sm border border-linea bg-white px-2.5 text-sm';
   return (
     <form onSubmit={abrir} className="space-y-4 rounded border border-linea bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.06)]" style={{ borderTop: '4px solid #1976d2' }}>
-      <h3 className="text-[16px] font-medium text-tinta">Abrir inventario</h3>
-      <div className="inline-flex overflow-hidden rounded-sm border border-linea text-sm" role="radiogroup" aria-label="Tipo de inventario">
+      <h3 className="text-[16px] font-medium text-tinta">{programado ? 'Abrir inventario programado' : 'Abrir inventario'}</h3>
+      {programado && (
+        <p className="-mt-2 rounded-sm bg-[#fff3e0] px-3 py-2 text-sm text-[#bf360c]">
+          Programado para {programado.sede} el {fechaLarga(programado.fecha)}
+          {programado.hora ? ` a las ${programado.hora.slice(0, 5)}` : ''}. Sube el stock de HioPOS de hoy para empezar a contar.
+        </p>
+      )}
+      <div className={`inline-flex overflow-hidden rounded-sm border border-linea text-sm ${programado ? 'pointer-events-none opacity-60' : ''}`} role="radiogroup" aria-label="Tipo de inventario">
         {(
           [
             ['CICLICO', 'Cíclico semanal'],
@@ -123,7 +137,7 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <label className="text-xs text-text-secondary">
           Sede
-          <select required value={sede} onChange={(e) => setSede(e.target.value)} className={campo}>
+          <select required value={sede} disabled={!!programado} onChange={(e) => setSede(e.target.value)} className={campo}>
             <option value="">Elige la sede…</option>
             {sedes.map((s) => (
               <option key={s} value={s}>
@@ -176,7 +190,7 @@ const AbrirInventario: React.FC<{ sedes: string[]; onAbierto: (id: number) => vo
   );
 };
 
-type Vista = { tipo: 'lista' } | { tipo: 'conteo'; id: number } | { tipo: 'pesos' } | { tipo: 'base' };
+type Vista = { tipo: 'lista' } | { tipo: 'calendario' } | { tipo: 'conteo'; id: number; volver: 'lista' | 'calendario' } | { tipo: 'pesos' } | { tipo: 'base' };
 
 export const ModuloInventarios: React.FC = () => {
   const rol = useRol();
@@ -185,6 +199,8 @@ export const ModuloInventarios: React.FC = () => {
   const [sedes, setSedes] = useState<string[]>([]);
   const [filtroSede, setFiltroSede] = useState('');
   const [abriendo, setAbriendo] = useState(false);
+  const [programado, setProgramado] = useState<EventoCalendario | null>(null);
+  const [tocaHoy, setTocaHoy] = useState<EventoCalendario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState<number | null>(null);
   const puedeContar = rol === 'admin' || rol === 'editor' || rol === 'sede';
@@ -198,10 +214,29 @@ export const ModuloInventarios: React.FC = () => {
         setConteos([]);
       });
   };
+  // Programados de los últimos 7 días que siguen sin abrir en las sedes del usuario.
+  const cargarTocaHoy = (mias: string[]) => {
+    const hoy = hoyBogota();
+    const hace7 = new Date(new Date(`${hoy}T12:00:00`).getTime() - 7 * 864e5).toISOString().slice(0, 10);
+    leerCalendario(hace7, hoy)
+      .then((ev) => setTocaHoy(ev.filter((e) => (e.estado === 'PENDIENTE' || e.estado === 'VENCIDO') && e.programacion_id && mias.includes(e.sede)).reverse()))
+      .catch(() => setTocaHoy([]));
+  };
   useEffect(() => {
     cargar();
-    misSedes().then(setSedes).catch(() => setSedes([]));
+    misSedes()
+      .then((s) => {
+        setSedes(s);
+        cargarTocaHoy(s);
+      })
+      .catch(() => setSedes([]));
   }, []);
+  const abrirProgramado = (e: EventoCalendario) => {
+    setProgramado(e);
+    setAbriendo(true);
+    setVista({ tipo: 'lista' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const visibles = useMemo(() => (conteos ?? []).filter((c) => !filtroSede || c.sede === filtroSede), [conteos, filtroSede]);
   const sedesLista = useMemo(() => [...new Set((conteos ?? []).map((c) => c.sede))].sort(), [conteos]);
@@ -211,8 +246,9 @@ export const ModuloInventarios: React.FC = () => {
       <ConteoDetalle
         id={vista.id}
         onVolver={() => {
-          setVista({ tipo: 'lista' });
+          setVista({ tipo: vista.volver });
           cargar();
+          cargarTocaHoy(sedes);
         }}
       />
     );
@@ -254,7 +290,11 @@ export const ModuloInventarios: React.FC = () => {
           </button>
           {puedeContar && !abriendo && (
             <button
-              onClick={() => setAbriendo(true)}
+              onClick={() => {
+                setProgramado(null);
+                setAbriendo(true);
+                setVista({ tipo: 'lista' });
+              }}
               disabled={!sedes.length}
               title={sedes.length ? '' : 'No tienes sedes asignadas'}
               className="flex h-9 items-center gap-2 rounded-sm bg-marca px-4 text-sm font-medium text-white hover:bg-marca-hover disabled:opacity-50"
@@ -265,17 +305,65 @@ export const ModuloInventarios: React.FC = () => {
         </div>
       </div>
 
+      <div className="inline-flex overflow-hidden rounded-sm border border-linea text-sm" role="tablist">
+        {(
+          [
+            ['lista', 'Inventarios', List],
+            ['calendario', 'Calendario', CalendarDays],
+          ] as const
+        ).map(([v, t, Icono]) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={vista.tipo === v}
+            onClick={() => setVista({ tipo: v })}
+            className={`flex h-9 items-center gap-1.5 px-4 ${vista.tipo === v ? 'bg-marca font-medium text-white' : 'bg-white text-text-secondary hover:bg-fondo'}`}
+          >
+            <Icono className="h-4 w-4" /> {t}
+          </button>
+        ))}
+      </div>
+
+      {!abriendo && puedeContar && tocaHoy.length > 0 && (
+        <div className="space-y-2 rounded border-2 border-[#ef6c00] bg-[#fff8f1] p-4" role="status">
+          <p className="flex items-center gap-2 text-[15px] font-medium text-[#bf360c]">
+            <BellRing className="h-5 w-5" /> {tocaHoy.length === 1 ? 'Tienes un inventario programado por abrir' : `Tienes ${tocaHoy.length} inventarios programados por abrir`}
+          </p>
+          {tocaHoy.map((e) => (
+            <div key={`${e.programacion_id}-${e.fecha}`} className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="flex-1">
+                <b>{e.sede}</b> · {e.tipo === 'CICLICO' ? 'Cíclico' : 'Completo'} · {e.estado === 'PENDIENTE' ? 'hoy' : `era el ${fechaLarga(e.fecha)} (atrasado)`}
+                {e.hora ? ` · ${e.hora.slice(0, 5)}` : ''}
+              </span>
+              <button onClick={() => abrirProgramado(e)} className="flex h-8 items-center gap-1.5 rounded-sm bg-[#ef6c00] px-3 text-xs font-medium text-white hover:bg-[#e65100]">
+                <ClipboardList className="h-3.5 w-3.5" /> Abrir ahora
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {abriendo && (
         <AbrirInventario
+          key={programado ? `${programado.programacion_id}-${programado.fecha}` : 'libre'}
           sedes={sedes}
-          onCancelar={() => setAbriendo(false)}
+          programado={programado}
+          onCancelar={() => {
+            setAbriendo(false);
+            setProgramado(null);
+          }}
           onAbierto={(id) => {
             setAbriendo(false);
-            setVista({ tipo: 'conteo', id });
+            setProgramado(null);
+            setVista({ tipo: 'conteo', id, volver: 'lista' });
           }}
         />
       )}
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+
+      {vista.tipo === 'calendario' ? (
+        <CalendarioInventarios rol={rol} sedes={sedes} onVerConteo={(id) => setVista({ tipo: 'conteo', id, volver: 'calendario' })} onAbrirProgramado={abrirProgramado} />
+      ) : (
 
       <div className="rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
         <div className="mb-3 flex items-center gap-3">
@@ -342,7 +430,7 @@ export const ModuloInventarios: React.FC = () => {
                       <td className="px-3 py-2">
                         <div className="flex justify-end gap-1.5">
                           <button
-                            onClick={() => setVista({ tipo: 'conteo', id: c.id })}
+                            onClick={() => setVista({ tipo: 'conteo', id: c.id, volver: 'lista' })}
                             className="h-8 rounded-sm bg-marca px-3 text-xs font-medium text-white hover:bg-marca-hover"
                           >
                             {c.estado === 'ABIERTO' && puedeContar ? 'Contar' : 'Ver reporte'}
@@ -394,6 +482,7 @@ export const ModuloInventarios: React.FC = () => {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };
