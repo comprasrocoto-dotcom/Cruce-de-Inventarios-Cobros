@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Loader2, Trash2, X } from 'lucide-react';
-import { borrarProgramacion, leerCalendario, leerLogBot, programarInventario, todasLasSedes, type EventoCalendario, type LogBot } from '../../lib/conteos';
+import { borrarProgramacion, leerCalendario, leerLogBot, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario, type LogBot } from '../../lib/conteos';
 
 export const ESTADO_EVENTO: Record<EventoCalendario['estado'], { t: string; bg: string; fg: string }> = {
   PROGRAMADO: { t: 'Programado', bg: '#e3f2fd', fg: '#0d47a1' },
@@ -158,8 +158,8 @@ const PanelBot: React.FC = () => {
         <Bot className="h-4 w-4" /> Bot de HioPOS
       </h3>
       <p className="mb-2 text-xs text-text-secondary">
-        Cuando llega la hora programada, el bot baja el stock de HioPOS y abre el inventario. Cuando se cierra, lo sube a HioPOS y lo
-        regulariza (cíclico: solo cambia lo contado; completo: lo no contado queda en 0).
+        Robot del PC (C:\robot-hiopos\ROBOT_INVENTARIOS): cuando llega la hora programada baja el stock de HioPOS y abre el inventario;
+        cuando se cierra, lo sube a HioPOS y lo regulariza (cíclico: solo cambia lo contado; completo: lo no contado queda en 0).
       </p>
       {error && <p className="text-sm text-[#b71c1c]">{error}</p>}
       {log === null ? (
@@ -201,6 +201,7 @@ export const CalendarioInventarios: React.FC<{
   const [sedesTodas, setSedesTodas] = useState<string[]>(sedes);
   const [filtroSede, setFiltroSede] = useState('');
   const [quitar, setQuitar] = useState<number | null>(null);
+  const [pedidos, setPedidos] = useState<Set<string>>(new Set());
 
   // Cuadrícula del mes: de lunes a domingo, 6 semanas como máximo.
   const celdas = useMemo(() => {
@@ -412,10 +413,24 @@ export const CalendarioInventarios: React.FC<{
                     )}
                     {(abrible || abribleAntes) && (
                       <button
+                        onClick={() =>
+                          pedirAbrirRobot(e.programacion_id!, e.fecha)
+                            .then(() => setPedidos(new Set([...pedidos, `${e.programacion_id}-${e.fecha}`])))
+                            .catch((er) => setError((er as Error).message))
+                        }
+                        disabled={pedidos.has(`${e.programacion_id}-${e.fecha}`)}
+                        className="flex h-8 items-center gap-1.5 rounded-sm bg-[#283593] px-3 text-xs font-medium text-white hover:bg-[#1a237e] disabled:opacity-60"
+                        title="El robot del PC baja el stock de HioPOS y abre el inventario (menos de 1 minuto)"
+                      >
+                        <Bot className="h-3.5 w-3.5" /> {pedidos.has(`${e.programacion_id}-${e.fecha}`) ? 'Pedido al robot…' : 'Abrir con el robot'}
+                      </button>
+                    )}
+                    {(abrible || abribleAntes) && (
+                      <button
                         onClick={() => onAbrirProgramado(e)}
                         className="flex h-8 items-center gap-1.5 rounded-sm bg-[#ef6c00] px-3 text-xs font-medium text-white hover:bg-[#e65100]"
                       >
-                        <ClipboardList className="h-3.5 w-3.5" /> Abrir ahora
+                        <ClipboardList className="h-3.5 w-3.5" /> Abrir con archivo
                       </button>
                     )}
                     {admin &&

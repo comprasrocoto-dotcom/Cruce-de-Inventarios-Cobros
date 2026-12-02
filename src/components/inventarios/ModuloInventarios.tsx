@@ -19,6 +19,7 @@ import {
   marcaDeSede,
   marcarPos,
   misSedes,
+  pedirSubirRobot,
   vincularProgramacion,
   type ConteoResumen,
   type EventoCalendario,
@@ -29,6 +30,7 @@ import { PesosBotellas } from './PesosBotellas';
 import { BaseInventarios } from './BaseInventarios';
 import { EstadoChip } from './EstadoChip';
 import { CalendarioInventarios } from './CalendarioInventarios';
+import { EstadoRobot } from './EstadoRobot';
 
 const hoyBogota = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 const fechaLarga = (f: string) =>
@@ -306,6 +308,7 @@ export const ModuloInventarios: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
       <div className="inline-flex overflow-hidden rounded-sm border border-linea text-sm" role="tablist">
         {(
           [
@@ -323,6 +326,8 @@ export const ModuloInventarios: React.FC = () => {
             <Icono className="h-4 w-4" /> {t}
           </button>
         ))}
+      </div>
+      <EstadoRobot />
       </div>
 
       {!abriendo && puedeContar && tocaHoy.length > 0 && (
@@ -417,6 +422,14 @@ export const ModuloInventarios: React.FC = () => {
                         {c.estado === 'CERRADO' && c.cerrado_por && (
                           <span className="ml-2 text-[11px] text-text-secondary">por {c.cerrado_por}</span>
                         )}
+                        {c.estado === 'CERRADO' && !c.pos_estado && (rol === 'admin' || rol === 'editor') && (
+                          <button
+                            onClick={() => pedirSubirRobot(c.id).then(cargar).catch((e) => setError((e as Error).message))}
+                            className="mt-1 block text-[10px] text-marca underline"
+                          >
+                            🚀 Subir a HioPOS con el robot
+                          </button>
+                        )}
                         {c.estado === 'CERRADO' && c.pos_estado && (
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span
@@ -446,12 +459,13 @@ export const ModuloInventarios: React.FC = () => {
                                 {c.pos_estado === 'REVISAR' ? 'Ya lo revisé y finalicé' : 'Ya lo subí a mano'}
                               </button>
                             )}
-                            {(rol === 'admin' || rol === 'editor') && c.pos_estado === 'ERROR' && (
+                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
                               <button
-                                onClick={() => marcarPos(c.id, 'PENDIENTE').then(cargar).catch((e) => setError((e as Error).message))}
+                                onClick={() => pedirSubirRobot(c.id).then(cargar).catch((e) => setError((e as Error).message))}
                                 className="text-[10px] text-marca underline"
+                                title="El robot del PC lo vuelve a subir a HioPOS"
                               >
-                                Reintentar
+                                🚀 Subir de nuevo con el robot
                               </button>
                             )}
                           </div>
