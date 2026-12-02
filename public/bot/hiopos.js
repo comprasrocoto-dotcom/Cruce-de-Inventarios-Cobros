@@ -82,6 +82,8 @@
   HB.subido = (conteoId, ok, documento, error) =>
     rpc('cruce_bot_subido', { p_conteo: conteoId, p_ok: !!ok, p_documento: documento || null, p_error: error || null });
   HB.error = (accion, detalle) => rpc('cruce_bot_error', { p_accion: accion, p_detalle: String(detalle) });
+  /** Modo revisión: dejó las líneas importadas sin finalizar para que una persona revise. */
+  HB.revisar = (conteoId, detalle) => rpc('cruce_bot_revisar', { p_conteo: conteoId, p_detalle: String(detalle) });
 
   // ---- Stock de HioPOS ----
   const hoyBogota = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
