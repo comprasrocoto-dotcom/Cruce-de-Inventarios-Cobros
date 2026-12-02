@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ArrowLeft, Loader2, Save, Search, Trash2, Upload } from 'lucide-react';
-import { useRol } from '../AuthGate';
+import { usePuede } from '../AuthGate';
 import { borrarPeso, buscarCatalogo, contenidoBotella, G_POR_ONZA, guardarPeso, guardarPesos, leerPesos, type PesoLicor } from '../../lib/conteos';
 import { parsearCSV, sinTildes } from '../../lib/subirInventario';
 
@@ -53,8 +53,7 @@ async function leerArchivoPesos(file: File): Promise<PesoLicor[]> {
 const fmt = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 
 export const PesosBotellas: React.FC<{ onVolver: () => void }> = ({ onVolver }) => {
-  const rol = useRol();
-  const editable = rol === 'admin' || rol === 'editor';
+  const editable = usePuede()('inv.pesos');
   const [pesos, setPesos] = useState<PesoLicor[] | null>(null);
   const [filtro, setFiltro] = useState('');
   const [nuevo, setNuevo] = useState({ articulo: '', vacio: '', lleno: '', ml: '' });

@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { ArrowLeft, Calculator, Check, ChevronDown, ChevronRight, Download, Loader2, Lock, Pencil, Plus, Search, X } from 'lucide-react';
-import { useRol } from '../AuthGate';
+import { usePuede, useRol } from '../AuthGate';
 import { supabase } from '../../lib/supabase';
 import {
   agregarArticulo,
@@ -334,8 +334,9 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
   const [vistaReporte, setVistaReporte] = useState<'novedades' | 'faltantes' | 'sobrantes' | 'todas'>('novedades');
   const [recienCerrado, setRecienCerrado] = useState(false);
 
-  const puedeContar = rol === 'admin' || rol === 'editor' || rol === 'sede';
-  const puedeGuardarPeso = rol === 'admin' || rol === 'editor';
+  const puede = usePuede();
+  const puedeContar = puede('inv.contar');
+  const puedeGuardarPeso = puede('inv.pesos');
 
   const cargar = useCallback(
     () =>
@@ -516,6 +517,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
             {conteo.reabierto_en && ` · reabierto por ${conteo.reabierto_por} el ${hora(conteo.reabierto_en)}`}
           </p>
         </div>
+        {puede('inv.descargar') && (<>
         <button
           onClick={() => descargarCsvPos(id, `POS ${conteo.sede} ${conteo.fecha}`).catch((e) => setError((e as Error).message))}
           className="flex h-9 items-center gap-1.5 rounded-sm border border-linea bg-white px-3 text-sm text-text-secondary hover:text-text-main"
@@ -526,6 +528,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
         <button onClick={descargar} className="flex h-9 items-center gap-1.5 rounded-sm border border-linea bg-white px-3 text-sm text-text-secondary hover:text-text-main">
           <Download className="h-4 w-4" /> Excel
         </button>
+        </>)}
       </div>
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
 
@@ -594,7 +597,12 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
       </div>
 
       {/* Resultado (cerrado) */}
-      {!abierto && (
+      {!abierto && !puede('inv.reporte') && (
+        <p className="rounded border border-linea bg-white px-4 py-3 text-sm text-text-secondary">
+          🔒 Inventario cerrado. El reporte de resultados no está habilitado para tu usuario.
+        </p>
+      )}
+      {!abierto && puede('inv.reporte') && (
         <>
           {recienCerrado && (
             <div className="flex flex-wrap items-center gap-4 rounded border-2 p-4" style={{ borderColor: colorNivel(nivel), background: '#fff' }} role="status">

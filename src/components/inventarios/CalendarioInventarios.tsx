@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Loader2, Trash2, X } from 'lucide-react';
 import { borrarProgramacion, leerCalendario, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario } from '../../lib/conteos';
 import { PanelRobot } from './PanelRobot';
+import { usePuede } from '../AuthGate';
 import { temaDeSede } from './CalculadoraLicor';
 
 export const ESTADO_EVENTO: Record<EventoCalendario['estado'], { t: string; bg: string; fg: string; e: string }> = {
@@ -161,8 +162,10 @@ export const CalendarioInventarios: React.FC<{
   onVerConteo: (id: number) => void;
   onAbrirProgramado: (ev: EventoCalendario) => void;
 }> = ({ rol, sedes, onVerConteo, onAbrirProgramado }) => {
-  const admin = rol === 'admin' || rol === 'editor';
-  const puedeContar = admin || rol === 'sede';
+  const puede = usePuede();
+  const admin = puede('inv.programar');
+  const puedeContar = puede('inv.contar');
+  void rol;
   const hoy = hoyBogota();
   const [mes, setMes] = useState(() => new Date(`${hoy.slice(0, 7)}-01T12:00:00`));
   const [eventos, setEventos] = useState<EventoCalendario[] | null>(null);
@@ -199,7 +202,7 @@ export const CalendarioInventarios: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [celdas]);
   useEffect(() => {
-    if (admin) todasLasSedes().then((s) => setSedesTodas([...new Set([...s, ...sedes])].sort())).catch(() => undefined);
+    if (admin || puede('inv.robot')) todasLasSedes().then((s) => setSedesTodas([...new Set([...s, ...sedes])].sort())).catch(() => undefined);
   }, [admin, sedes]);
 
   const visibles = (eventos ?? []).filter((e) => !filtroSede || e.sede === filtroSede);
@@ -482,7 +485,7 @@ export const CalendarioInventarios: React.FC<{
           </ul>
         )}
       </div>
-      {admin && <PanelRobot onCambio={cargar} />}
+      {puede('inv.robot') && <PanelRobot onCambio={cargar} />}
     </div>
   );
 };

@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { BellRing, CalendarDays, ClipboardList, FileDown, FileUp, List, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
-import { useRol } from '../AuthGate';
+import { usePuede, useRol } from '../AuthGate';
 import {
   abrirConteo,
   descargarCsvPos,
@@ -206,7 +206,8 @@ export const ModuloInventarios: React.FC = () => {
   const [tocaHoy, setTocaHoy] = useState<EventoCalendario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState<number | null>(null);
-  const puedeContar = rol === 'admin' || rol === 'editor' || rol === 'sede';
+  const puede = usePuede();
+  const puedeContar = puede('inv.contar');
 
   const cargar = () => {
     setError(null);
@@ -269,7 +270,7 @@ export const ModuloInventarios: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {(rol === 'admin' || rol === 'editor') && (
+          {puede('inv.base') && (
             <button
               onClick={() => setVista({ tipo: 'base' })}
               className="flex h-9 items-center gap-2 rounded-sm border border-marca bg-white px-3 text-sm font-medium text-marca hover:bg-marca-suave"
@@ -315,7 +316,7 @@ export const ModuloInventarios: React.FC = () => {
             ['lista', 'Inventarios', List],
             ['calendario', 'Calendario', CalendarDays],
           ] as const
-        ).map(([v, t, Icono]) => (
+        ).filter(([v]) => v !== 'calendario' || puede('inv.calendario')).map(([v, t, Icono]) => (
           <button
             key={v}
             role="tab"
@@ -422,7 +423,7 @@ export const ModuloInventarios: React.FC = () => {
                         {c.estado === 'CERRADO' && c.cerrado_por && (
                           <span className="ml-2 text-[11px] text-text-secondary">por {c.cerrado_por}</span>
                         )}
-                        {c.estado === 'CERRADO' && !c.pos_estado && (rol === 'admin' || rol === 'editor') && (
+                        {c.estado === 'CERRADO' && !c.pos_estado && puede('inv.robot') && (
                           <button
                             onClick={() => pedirSubirRobot(c.id).then(cargar).catch((e) => setError((e as Error).message))}
                             className="mt-1 block text-[10px] text-marca underline"
@@ -452,7 +453,7 @@ export const ModuloInventarios: React.FC = () => {
                                     ? 'HioPOS: error al subir'
                                     : 'HioPOS: subido a mano'}
                             </span>
-                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'LISTO' || c.pos_estado === 'PENDIENTE' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
+                            {puede('inv.robot') && (c.pos_estado === 'LISTO' || c.pos_estado === 'PENDIENTE' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
                               <button
                                 onClick={() => marcarPos(c.id, 'MANUAL').then(cargar).catch((e) => setError((e as Error).message))}
                                 className="text-[10px] text-text-secondary underline hover:text-text-main"
@@ -461,7 +462,7 @@ export const ModuloInventarios: React.FC = () => {
                                 {c.pos_estado === 'REVISAR' ? 'Ya lo revisé y finalicé' : 'Ya lo subí a mano'}
                               </button>
                             )}
-                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'LISTO' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
+                            {puede('inv.robot') && (c.pos_estado === 'LISTO' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
                               <button
                                 onClick={() => pedirSubirRobot(c.id).then(cargar).catch((e) => setError((e as Error).message))}
                                 className="text-[10px] text-marca underline"
@@ -491,6 +492,7 @@ export const ModuloInventarios: React.FC = () => {
                           >
                             {c.estado === 'ABIERTO' && puedeContar ? 'Contar' : 'Ver reporte'}
                           </button>
+                          {puede('inv.descargar') && (
                           <button
                             onClick={() => descargarCsvPos(c.id, `POS ${c.sede} ${c.fecha}`).catch((e) => setError((e as Error).message))}
                             className="flex h-8 items-center gap-1 rounded-sm border border-linea bg-white px-2.5 text-xs text-text-secondary hover:text-text-main"
@@ -498,7 +500,8 @@ export const ModuloInventarios: React.FC = () => {
                           >
                             <FileDown className="h-3.5 w-3.5" /> CSV POS
                           </button>
-                          {rol === 'admin' &&
+                          )}
+                          {puede('inv.eliminar') &&
                             (confirmarEliminar === c.id ? (
                               <>
                                 <button
