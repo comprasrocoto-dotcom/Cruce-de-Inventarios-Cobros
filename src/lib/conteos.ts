@@ -12,7 +12,9 @@
  *     El inventario puede ser COMPLETO o CÍCLICO (solo la lista semanal).
  *  3. Al CERRAR queda bloqueado, la sede ve sus novedades y el inventario pasa
  *     al Cruce como un documento "APP / n" (entra a confiabilidad y cobros).
- *  4. Solo el administrador puede reabrirlo.
+ *  4. Solo se cierra con todo contado y, cerrado, nadie lo puede reabrir.
+ *  5. Calendario: administrador/editor programan inventarios por sede (una vez
+ *     o cada semana). El día que toca, la sede lo abre subiendo el stock.
  * Todas las reglas (permisos por sede, bloqueo al cerrar, teórico oculto) viven
  * en la base (funciones cruce_conteo_* y RLS); esta capa solo las llama.
  */
@@ -228,6 +230,75 @@ export async function listarConteos(): Promise<ConteoResumen[]> {
   const { data, error } = await supabase.rpc('cruce_conteos_lista');
   err(error);
   return (data ?? []).map((c: ConteoResumen) => ({ ...c, articulos: Number(c.articulos), contados: Number(c.contados) }));
+}
+
+// ---------- Calendario / programación de inventarios ----------
+
+/** Una ocurrencia del calendario: un inventario programado (o uno hecho sin programar). */
+export interface EventoCalendario {
+  programacion_id: number | null;
+  sede: string;
+  tipo: 'COMPLETO' | 'CICLICO';
+  fecha: string;
+  hora: string | null;
+  nombre: string;
+  repetir: 'NO' | 'SEMANAL' | null;
+  conteo_id: number | null;
+  /** PROGRAMADO (aún no llega la hora) · PENDIENTE (toca hoy y no se ha abierto) · VENCIDO (pasó y no se hizo) · ABIERTO · CERRADO */
+  estado: 'PROGRAMADO' | 'PENDIENTE' | 'VENCIDO' | 'ABIERTO' | 'CERRADO';
+  contados: number;
+  articulos: number;
+}
+
+export async function leerCalendario(desde: string, hasta: string): Promise<EventoCalendario[]> {
+  const { data, error } = await supabase.rpc('cruce_calendario', { p_desde: desde, p_hasta: hasta });
+  err(error);
+  return (data ?? []).map((e: EventoCalendario) => ({
+    ...e,
+    programacion_id: e.programacion_id == null ? null : Number(e.programacion_id),
+    conteo_id: e.conteo_id == null ? null : Number(e.conteo_id),
+    contados: Number(e.contados ?? 0),
+    articulos: Number(e.articulos ?? 0),
+  }));
+}
+
+export async function programarInventario(p: {
+  sedes: string[];
+  tipo: 'COMPLETO' | 'CICLICO';
+  fecha: string;
+  hora: string;
+  repetir: 'NO' | 'SEMANAL';
+  hasta: string | null;
+  nombre: string;
+}): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_programacion_crear', {
+    p_sedes: p.sedes,
+    p_tipo: p.tipo,
+    p_fecha: p.fecha,
+    p_hora: p.hora,
+    p_repetir: p.repetir,
+    p_hasta: p.hasta,
+    p_nombre: p.nombre,
+  });
+  err(error);
+  return Number(data);
+}
+
+/** Quita la programación (toda la serie). Los inventarios ya hechos se conservan. */
+export async function borrarProgramacion(id: number) {
+  const { error } = await supabase.rpc('cruce_programacion_borrar', { p_id: id });
+  err(error);
+}
+
+export async function vincularProgramacion(conteoId: number, programacionId: number, fecha: string) {
+  const { error } = await supabase.rpc('cruce_conteo_vincular', { p_conteo: conteoId, p_programacion: programacionId, p_fecha: fecha });
+  err(error);
+}
+
+export async function todasLasSedes(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('cruce_sedes_todas');
+  err(error);
+  return (data ?? []).map((x: { sede: string }) => x.sede);
 }
 
 export async function misSedes(): Promise<string[]> {
