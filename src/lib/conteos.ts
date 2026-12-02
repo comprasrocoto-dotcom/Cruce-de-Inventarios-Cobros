@@ -38,8 +38,8 @@ export interface ConteoResumen {
   reabierto_en: string | null;
   articulos: number;
   contados: number;
-  /** Subida a HioPOS: PENDIENTE (la hará el bot) · SUBIDO · ERROR · MANUAL (subido a mano). */
-  pos_estado: 'PENDIENTE' | 'SUBIDO' | 'ERROR' | 'MANUAL' | null;
+  /** Subida a HioPOS: PENDIENTE (la hará el bot) · REVISAR (el bot lo dejó listo sin finalizar) · SUBIDO · ERROR · MANUAL (subido a mano). */
+  pos_estado: 'PENDIENTE' | 'REVISAR' | 'SUBIDO' | 'ERROR' | 'MANUAL' | null;
   pos_documento: string | null;
   pos_subido_en: string | null;
   pos_error: string | null;
