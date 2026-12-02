@@ -7,7 +7,8 @@
  * persona escribe la suya al abrir el enlace.
  */
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2, MessageCircle, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { Check, Copy, KeyRound, Loader2, MessageCircle, RotateCcw, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { PERMISOS, permisoDelRol } from './AuthGate';
 import { supabase } from '../lib/supabase';
 import { AREAS, areasDeUsuarios, guardarAreas, type Area } from '../lib/conteos';
 
@@ -87,6 +88,115 @@ async function llamar<T = Record<string, unknown>>(body: Record<string, string |
   return data as T;
 }
 
+type Ajustes = Record<string, boolean>;
+
+/** Casillas de permisos de un usuario: parte de lo que trae su rol y guarda solo lo que cambia. */
+const EditarPermisos: React.FC<{
+  email: string;
+  rol: string;
+  ajustes: Ajustes;
+  onGuardado: () => void;
+  onCerrar: () => void;
+}> = ({ email, rol, ajustes, onGuardado, onCerrar }) => {
+  const [borrador, setBorrador] = useState<Ajustes>(ajustes);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valor = (k: string) => (k in borrador ? borrador[k] : permisoDelRol(rol, k));
+  const cambiar = (k: string) => {
+    const nuevo = !valor(k);
+    const b = { ...borrador };
+    if (nuevo === permisoDelRol(rol, k)) delete b[k];
+    else b[k] = nuevo;
+    setBorrador(b);
+  };
+  const guardar = async () => {
+    setGuardando(true);
+    setError(null);
+    const { error } = await supabase.rpc('cruce_guardar_permisos', { p_email: email, p_permisos: borrador });
+    setGuardando(false);
+    if (error) return setError(error.message);
+    onGuardado();
+  };
+  const grupos = [...new Set(PERMISOS.map((x) => x.grupo))];
+  const cambiados = Object.keys(borrador).length;
+  return (
+    <div className="space-y-3 rounded border-2 border-marca/40 bg-[#f5f9ff] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-1.5 font-medium text-tinta">
+            <ShieldCheck className="h-4 w-4 text-marca" /> Qué puede ver y hacer {email}
+          </p>
+          <p className="text-[11px] text-text-secondary">
+            Parte de lo que trae el rol <b>{ROLES.find((r) => r.valor === rol)?.texto ?? rol}</b>. Lo que cambies queda marcado
+            como <span className="rounded bg-[#fff3e0] px-1 text-[#a84300]">ajustado</span>.
+            {rol === 'admin' && ' Un administrador siempre tiene todos los permisos.'}
+          </p>
+        </div>
+        <button onClick={onCerrar} className="text-text-secondary hover:text-text-main" aria-label="Cerrar permisos">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {grupos.map((g) => (
+          <div key={g} className="rounded border border-linea bg-white p-3">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-tinta-2">{g === 'Inventarios' ? '📋 ' : '📊 '}{g}</p>
+            <ul className="space-y-2">
+              {PERMISOS.filter((x) => x.grupo === g).map((x) => {
+                const on = rol === 'admin' ? true : valor(x.clave);
+                const ajustado = x.clave in borrador;
+                return (
+                  <li key={x.clave}>
+                    <label className={`flex cursor-pointer items-start gap-2 ${rol === 'admin' ? 'opacity-60' : ''}`}>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        aria-label={x.texto}
+                        disabled={rol === 'admin'}
+                        onClick={() => cambiar(x.clave)}
+                        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${on ? 'bg-[#2e7d32]' : 'bg-[#bdbdbd]'}`}
+                      >
+                        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[18px]' : 'left-0.5'}`} />
+                      </button>
+                      <span className="text-sm leading-tight text-text-main">
+                        {x.texto}
+                        {ajustado && <span className="ml-1.5 rounded bg-[#fff3e0] px-1 text-[10px] text-[#a84300]">ajustado</span>}
+                        <span className="block text-[11px] text-text-secondary">{x.ayuda}</span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+      {rol !== 'admin' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={guardar}
+            disabled={guardando}
+            className="flex h-8 items-center gap-1.5 rounded-sm bg-marca px-4 text-xs font-medium text-white hover:bg-marca-hover disabled:opacity-60"
+          >
+            {guardando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Guardar permisos
+          </button>
+          <button
+            onClick={() => setBorrador({})}
+            disabled={!cambiados}
+            className="flex h-8 items-center gap-1.5 rounded-sm border border-linea bg-white px-3 text-xs text-text-secondary hover:text-text-main disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Volver a los del rol
+          </button>
+          <span className="text-[11px] text-text-secondary">
+            {cambiados ? `${cambiados} ajuste(s) sobre el rol.` : 'Sin ajustes: usa lo del rol.'} Aplica cuando la persona recargue la página.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const fecha = (s: string | null) =>
   s ? new Date(s).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 
@@ -151,12 +261,16 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
   const [areas, setAreas] = useState<Map<string, Area[]>>(new Map());
   const [areasNuevo, setAreasNuevo] = useState<Area[]>([]);
   const [editAreas, setEditAreas] = useState<{ email: string; areas: Area[] } | null>(null);
+  const [ajustes, setAjustes] = useState<Map<string, Ajustes>>(new Map());
+  const [editPermisos, setEditPermisos] = useState<string | null>(null);
 
   const cargar = async () => {
     try {
       const r = await llamar<{ usuarios: Usuario[] }>({ accion: 'listar' });
       setUsuarios(r.usuarios ?? []);
       setAreas(await areasDeUsuarios().catch(() => new Map()));
+      const { data } = await supabase.from('cruce_accesos').select('email, permisos');
+      setAjustes(new Map((data ?? []).map((x: { email: string; permisos: Ajustes | null }) => [x.email, x.permisos ?? {}])));
     } catch (e) {
       setError((e as Error).message);
       setUsuarios([]);
@@ -312,8 +426,10 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                 <tbody>
                   {usuarios.map((u) => {
                     const yo = u.email === miCorreo.toLowerCase();
+                    const nAjustes = Object.keys(ajustes.get(u.email) ?? {}).length;
                     return (
-                      <tr key={u.email} className="border-b border-linea">
+                      <React.Fragment key={u.email}>
+                      <tr className="border-b border-linea">
                         <td className="px-3 py-2">
                           {u.email}
                           {yo && <span className="ml-1 text-[11px] text-text-secondary">(tú)</span>}
@@ -410,6 +526,16 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                         <td className="px-3 py-2">
                           <div className="flex justify-end gap-1.5">
                             <button
+                              onClick={() => setEditPermisos(editPermisos === u.email ? null : u.email)}
+                              title="Elegir qué puede ver y hacer"
+                              aria-expanded={editPermisos === u.email}
+                              className={`flex h-8 items-center gap-1 rounded-sm border px-2 text-xs ${editPermisos === u.email ? 'border-marca bg-marca text-white' : 'border-marca text-marca hover:bg-marca-suave'}`}
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Permisos
+                              {nAjustes > 0 && <span className="rounded-full bg-[#ef6c00] px-1.5 text-[10px] text-white">{nAjustes}</span>}
+                            </button>
+                            <button
                               onClick={() => pedirEnlace(u.email)}
                               disabled={!!ocupado}
                               title={u.activo ? 'Enlace para cambiar la contraseña' : 'Enlace para crear la contraseña'}
@@ -445,6 +571,25 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                           </div>
                         </td>
                       </tr>
+                      {editPermisos === u.email && (
+                        <tr className="border-b border-linea">
+                          <td colSpan={5} className="px-3 py-3">
+                            <EditarPermisos
+                              key={u.email + u.rol}
+                              email={u.email}
+                              rol={u.rol}
+                              ajustes={ajustes.get(u.email) ?? {}}
+                              onCerrar={() => setEditPermisos(null)}
+                              onGuardado={() => {
+                                setEditPermisos(null);
+                                setAviso(`Permisos de ${u.email} guardados. Aplican la próxima vez que entre o recargue la página.`);
+                                cargar();
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

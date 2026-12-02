@@ -20,6 +20,42 @@ import { URL_RENTABILIDAD } from '../config';
 const RolContext = createContext<string | null>(null);
 export const useRol = () => useContext(RolContext);
 
+/**
+ * Permisos de lo que el usuario puede ver y hacer. Cada rol trae unos por
+ * defecto y el administrador los ajusta por usuario en el panel "Usuarios".
+ */
+export const PERMISOS: { clave: string; grupo: string; texto: string; ayuda: string }[] = [
+  { clave: 'cruce.ver', grupo: 'Cruce de inventarios', texto: 'Ver el Cruce', ayuda: 'Dashboard, análisis, trazabilidad, recetas y confiabilidad.' },
+  { clave: 'cruce.subir', grupo: 'Cruce de inventarios', texto: 'Subir y borrar archivos', ayuda: 'Cargar inventarios y cobros al Cruce o borrarlos.' },
+  { clave: 'inv.ver', grupo: 'Inventarios', texto: 'Ver Inventarios', ayuda: 'Entrar al módulo de Inventarios y ver el avance.' },
+  { clave: 'inv.contar', grupo: 'Inventarios', texto: 'Abrir y contar', ayuda: 'Abrir inventarios, contar, corregir y cerrar.' },
+  { clave: 'inv.reporte', grupo: 'Inventarios', texto: 'Ver el reporte de resultados', ayuda: 'Confiabilidad, faltantes y sobrantes al cerrar.' },
+  { clave: 'inv.descargar', grupo: 'Inventarios', texto: 'Descargar CSV y Excel', ayuda: 'Archivo para el POS y Excel del inventario.' },
+  { clave: 'inv.calendario', grupo: 'Inventarios', texto: 'Ver el calendario', ayuda: 'Pestaña Calendario con los inventarios programados.' },
+  { clave: 'inv.programar', grupo: 'Inventarios', texto: 'Programar inventarios', ayuda: 'Agendar o quitar inventarios del calendario.' },
+  { clave: 'inv.robot', grupo: 'Inventarios', texto: 'Usar el robot de HioPOS', ayuda: 'Cargar inventarios desde HioPOS y subir conteos al ERP.' },
+  { clave: 'inv.base', grupo: 'Inventarios', texto: 'Base y cíclicos', ayuda: 'Editar la base de artículos, áreas y cíclicos.' },
+  { clave: 'inv.pesos', grupo: 'Inventarios', texto: 'Editar pesos de botellas', ayuda: 'Cambiar los pesos de la calculadora de licor.' },
+  { clave: 'inv.eliminar', grupo: 'Inventarios', texto: 'Eliminar inventarios', ayuda: 'Borrar un inventario completo (no se puede deshacer).' },
+];
+
+/** Lo que trae cada rol si el administrador no lo cambia (igual que en la base de datos). */
+export function permisoDelRol(rol: string, clave: string): boolean {
+  if (rol === 'admin') return true;
+  if (['inv.ver', 'inv.reporte', 'inv.calendario', 'inv.descargar'].includes(clave)) return ['editor', 'lector', 'sede'].includes(rol);
+  if (clave === 'cruce.ver') return ['editor', 'lector'].includes(rol);
+  if (clave === 'inv.contar') return ['editor', 'sede'].includes(rol);
+  if (['cruce.subir', 'inv.programar', 'inv.robot', 'inv.base', 'inv.pesos'].includes(clave)) return rol === 'editor';
+  return false;
+}
+
+const PermisosContext = createContext<Record<string, boolean>>({});
+/** puede('inv.robot') → true/false según los permisos del usuario conectado. */
+export const usePuede = () => {
+  const p = useContext(PermisosContext);
+  return (clave: string) => p[clave] === true;
+};
+
 // Enlace de invitación o de cambio de contraseña (se lee una sola vez al cargar).
 const PARAMS = new URLSearchParams(window.location.search);
 const ENLACE =
@@ -186,6 +222,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [listo, setListo] = useState(false);
   // Rol en el Cruce (cruce_accesos): admin, editor o lector. null = sin acceso.
   const [rol, setRol] = useState<string | null | undefined>(undefined);
+  const [permisos, setPermisos] = useState<Record<string, boolean>>({});
   // Abrió un enlace de invitación/cambio de contraseña: falta escribir la clave.
   const [pidiendoClave, setPidiendoClave] = useState<'invite' | 'recovery' | null>(null);
   const [avisoEnlace, setAvisoEnlace] = useState<string | null>(null);
@@ -210,7 +247,19 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   useEffect(() => {
     if (!session) return setRol(undefined);
-    supabase.rpc('cruce_mi_rol').then(({ data, error }) => setRol(error ? null : ((data as string) ?? null)));
+    (async () => {
+      const { data, error } = await supabase.rpc('cruce_mi_rol');
+      const r = error ? null : ((data as string) ?? null);
+      if (r) {
+        const p = await supabase.rpc('cruce_mis_permisos');
+        setPermisos(
+          !p.error && p.data && typeof p.data === 'object'
+            ? (p.data as Record<string, boolean>)
+            : Object.fromEntries(PERMISOS.map((x) => [x.clave, permisoDelRol(r, x.clave)]))
+        );
+      }
+      setRol(r);
+    })();
   }, [session?.user.id]);
 
   if (!listo) {
@@ -249,6 +298,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   return (
     <RolContext.Provider value={rol}>
+     <PermisosContext.Provider value={permisos}>
       {children}
       {/* Usuario conectado + salir (esquina inferior derecha, no tapa el header). */}
       <div className="fixed right-3 bottom-3 z-50 flex items-center gap-2 rounded-full border border-linea bg-white/95 px-3 py-1.5 text-xs text-text-secondary shadow-md">
@@ -263,6 +313,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           Salir
         </button>
       </div>
+     </PermisosContext.Provider>
     </RolContext.Provider>
   );
 };
