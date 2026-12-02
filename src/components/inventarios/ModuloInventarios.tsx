@@ -3,10 +3,11 @@
  * stock de HioPOS, entrar a contar / ver novedades y los pesos de botellas.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ClipboardList, FileUp, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
+import { ClipboardList, FileDown, FileUp, Loader2, Plus, RefreshCw, Scale, Settings2, Trash2 } from 'lucide-react';
 import { useRol } from '../AuthGate';
 import {
   abrirConteo,
+  descargarCsvPos,
   eliminarConteo,
   filtrarCiclico,
   filtrarPorSede,
@@ -344,7 +345,14 @@ export const ModuloInventarios: React.FC = () => {
                             onClick={() => setVista({ tipo: 'conteo', id: c.id })}
                             className="h-8 rounded-sm bg-marca px-3 text-xs font-medium text-white hover:bg-marca-hover"
                           >
-                            {c.estado === 'ABIERTO' && puedeContar ? 'Contar' : 'Ver novedades'}
+                            {c.estado === 'ABIERTO' && puedeContar ? 'Contar' : 'Ver reporte'}
+                          </button>
+                          <button
+                            onClick={() => descargarCsvPos(c.id, `POS ${c.sede} ${c.fecha}`).catch((e) => setError((e as Error).message))}
+                            className="flex h-8 items-center gap-1 rounded-sm border border-linea bg-white px-2.5 text-xs text-text-secondary hover:text-text-main"
+                            title="Archivo CSV para subir al POS: código de barras y contado"
+                          >
+                            <FileDown className="h-3.5 w-3.5" /> CSV POS
                           </button>
                           {rol === 'admin' &&
                             (confirmarEliminar === c.id ? (
