@@ -8,13 +8,24 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Loader2, Trash2, X } from 'lucide-react';
 import { borrarProgramacion, leerCalendario, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario } from '../../lib/conteos';
 import { PanelRobot } from './PanelRobot';
+import { temaDeSede } from './CalculadoraLicor';
 
-export const ESTADO_EVENTO: Record<EventoCalendario['estado'], { t: string; bg: string; fg: string }> = {
-  PROGRAMADO: { t: 'Programado', bg: '#e3f2fd', fg: '#0d47a1' },
-  PENDIENTE: { t: 'Toca hoy', bg: '#fff3e0', fg: '#bf360c' },
-  VENCIDO: { t: 'No se hizo', bg: '#fdecea', fg: '#b71c1c' },
-  ABIERTO: { t: 'Contando', bg: '#fffde7', fg: '#8d6e00' },
-  CERRADO: { t: 'Cerrado', bg: '#e8f5e9', fg: '#1b5e20' },
+export const ESTADO_EVENTO: Record<EventoCalendario['estado'], { t: string; bg: string; fg: string; e: string }> = {
+  PROGRAMADO: { t: 'Programado', bg: '#e3f2fd', fg: '#0d47a1', e: '📅' },
+  PENDIENTE: { t: 'Toca hoy', bg: '#fff3e0', fg: '#bf360c', e: '⏰' },
+  VENCIDO: { t: 'No se hizo', bg: '#fdecea', fg: '#b71c1c', e: '⚠️' },
+  ABIERTO: { t: 'Contando', bg: '#fffde7', fg: '#8d6e00', e: '✍️' },
+  CERRADO: { t: 'Cerrado', bg: '#e8f5e9', fg: '#1b5e20', e: '✅' },
+};
+/** Un emoji por mes para el encabezado del calendario. */
+const EMOJI_MES = ['🎆', '💘', '🌱', '🌧️', '🌼', '☀️', '🏖️', '🪁', '📚', '🎃', '🍂', '🎄'];
+const sinTilde = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** Nombre corto de la sede para los chips (sin la marca repetida). */
+const corto = (sede: string) => {
+  const s = sinTilde(sede).toUpperCase();
+  if (/PLANTA/.test(s)) return 'Planta';
+  const r = sede.replace(/^(ROCOTO|MALANGA)\s+/i, '');
+  return r === sede ? sede.charAt(0) + sede.slice(1).toLowerCase() : r.charAt(0) + r.slice(1).toLowerCase();
 };
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -28,6 +39,7 @@ const hora12 = (h: string | null) => {
 const fechaLarga = (f: string) => new Date(`${f}T12:00:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const tipoTxt = (t: string) => (t === 'CICLICO' ? 'Cíclico' : 'Completo');
+const finde = (f: string) => [0, 6].includes(new Date(`${f}T12:00:00`).getDay());
 
 /** Formulario para programar (solo administrador/editor). */
 const Programar: React.FC<{ sedes: string[]; fechaInicial: string; onListo: () => void; onCancelar: () => void }> = ({ sedes, fechaInicial, onListo, onCancelar }) => {
@@ -61,7 +73,7 @@ const Programar: React.FC<{ sedes: string[]; fechaInicial: string; onListo: () =
   const seg = (activo: boolean) => `h-9 px-4 ${activo ? 'bg-marca font-medium text-white' : 'bg-white text-text-secondary hover:bg-fondo'}`;
   return (
     <form onSubmit={guardar} className="space-y-4 rounded border border-linea bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.06)]" style={{ borderTop: '4px solid #1976d2' }}>
-      <h3 className="text-[16px] font-medium text-tinta">Programar inventario</h3>
+      <h3 className="text-[16px] font-medium text-tinta">🗓️ Programar inventario</h3>
       <div>
         <p className="text-xs text-text-secondary">Sedes</p>
         <div className="mt-1 flex flex-wrap gap-1.5">
@@ -196,7 +208,7 @@ export const CalendarioInventarios: React.FC<{
     for (const e of visibles) m.set(e.fecha, [...(m.get(e.fecha) ?? []), e]);
     return m;
   }, [visibles]);
-  const sedesFiltro = [...new Set((eventos ?? []).map((e) => e.sede))].sort();
+  const sedesFiltro = ([...new Set((eventos ?? []).map((e) => e.sede))] as string[]).sort();
   const mesKey = iso(mes).slice(0, 7);
   const agenda = dia ? porDia.get(dia) ?? [] : visibles.filter((e) => e.fecha.startsWith(mesKey));
   const resumen = (Object.keys(ESTADO_EVENTO) as EventoCalendario['estado'][])
@@ -223,15 +235,16 @@ export const CalendarioInventarios: React.FC<{
       )}
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
 
-      <div className="rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button onClick={() => moverMes(-1)} aria-label="Mes anterior" className="flex h-9 w-9 items-center justify-center rounded-sm border border-linea hover:bg-fondo">
+      <div className="overflow-hidden rounded-lg border border-linea bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-white" style={{ background: 'linear-gradient(120deg, #1565c0, #7b1fa2 55%, #ef6c00)' }}>
+          <button onClick={() => moverMes(-1)} aria-label="Mes anterior" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <h3 className="min-w-[150px] text-center text-[16px] font-medium text-tinta">
+          <h3 className="min-w-[170px] text-center text-[18px] font-bold">
+            <span aria-hidden="true">{EMOJI_MES[mes.getMonth()]} </span>
             {cap(mes.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }))}
           </h3>
-          <button onClick={() => moverMes(1)} aria-label="Mes siguiente" className="flex h-9 w-9 items-center justify-center rounded-sm border border-linea hover:bg-fondo">
+          <button onClick={() => moverMes(1)} aria-label="Mes siguiente" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
             <ChevronRight className="h-4 w-4" />
           </button>
           <button
@@ -239,11 +252,11 @@ export const CalendarioInventarios: React.FC<{
               setMes(new Date(`${hoy.slice(0, 7)}-01T12:00:00`));
               setDia(hoy);
             }}
-            className="h-9 rounded-sm border border-linea px-3 text-sm text-text-secondary hover:text-text-main"
+            className="h-9 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30"
           >
-            Hoy
+            📍 Hoy
           </button>
-          <select value={filtroSede} onChange={(e) => setFiltroSede(e.target.value)} aria-label="Sede" className="h-9 rounded-sm border border-linea bg-white px-2 text-sm">
+          <select value={filtroSede} onChange={(e) => setFiltroSede(e.target.value)} aria-label="Sede" className="h-9 rounded-full border-0 bg-white px-3 text-sm text-text-main">
             <option value="">Todas las sedes</option>
             {sedesFiltro.map((s) => (
               <option key={s}>{s}</option>
@@ -251,18 +264,34 @@ export const CalendarioInventarios: React.FC<{
           </select>
           <span className="flex-1" />
           {admin && !programando && (
-            <button onClick={() => setProgramando(true)} className="flex h-9 items-center gap-2 rounded-sm bg-marca px-4 text-sm font-medium text-white hover:bg-marca-hover">
+            <button onClick={() => setProgramando(true)} className="flex h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-[#4a148c] shadow hover:bg-white/90">
               <CalendarPlus className="h-4 w-4" /> Programar inventario
             </button>
           )}
         </div>
+        <div className="p-4">
 
-        <div className="mb-2 flex flex-wrap gap-2 text-[11px]">
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
           {(Object.keys(ESTADO_EVENTO) as EventoCalendario['estado'][]).map((k) => (
             <span key={k} className="flex items-center gap-1 text-text-secondary">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: ESTADO_EVENTO[k].fg }} /> {ESTADO_EVENTO[k].t}
+              <span aria-hidden="true">{ESTADO_EVENTO[k].e}</span> {ESTADO_EVENTO[k].t}
             </span>
           ))}
+          {sedesFiltro.length > 0 && <span className="mx-1 h-3 w-px bg-linea" />}
+          {sedesFiltro.map((s) => {
+            const tm = temaDeSede(s);
+            return (
+              <button
+                key={s}
+                onClick={() => setFiltroSede(filtroSede === s ? '' : s)}
+                className="flex items-center gap-1 rounded-full px-2 py-0.5 font-medium"
+                style={{ background: tm.suave, color: tm.texto, outline: filtroSede === s ? `2px solid ${tm.de}` : 'none' }}
+                title={filtroSede === s ? 'Ver todas las sedes' : `Ver solo ${s}`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: tm.de }} /> {tm.emoji} {corto(s)}
+              </button>
+            );
+          })}
         </div>
 
         {eventos === null ? (
@@ -286,34 +315,40 @@ export const CalendarioInventarios: React.FC<{
                   onClick={() => setDia(sel ? null : f)}
                   aria-pressed={sel}
                   aria-label={`${fechaLarga(f)}: ${evs.length} inventarios`}
-                  className={`flex min-h-[54px] flex-col items-stretch gap-0.5 border-b border-r border-linea p-1 text-left align-top sm:min-h-[92px] ${
-                    sel ? 'bg-marca-suave' : fuera ? 'bg-[#fafafa]' : 'bg-white hover:bg-fondo'
-                  }`}
+                  className={`flex min-h-[54px] flex-col items-stretch gap-0.5 border-b border-r border-linea p-1 text-left align-top transition-colors sm:min-h-[96px] ${
+                    sel ? 'bg-[#ede7f6]' : fuera ? 'bg-[#fafafa]' : finde(f) ? 'bg-[#fcfaff] hover:bg-fondo' : 'bg-white hover:bg-fondo'
+                  } ${f === hoy ? 'ring-2 ring-inset ring-[#7b1fa2]' : ''}`}
                 >
-                  <span
-                    className={`self-start rounded-full px-1.5 text-[11px] tabular-nums ${
-                      f === hoy ? 'bg-marca font-bold text-white' : fuera ? 'text-[#b0bec5]' : 'text-text-secondary'
-                    }`}
-                  >
-                    {Number(f.slice(8))}
+                  <span className="flex items-center justify-between">
+                    <span
+                      className={`rounded-full px-1.5 text-[11px] tabular-nums ${
+                        f === hoy ? 'bg-[#7b1fa2] font-bold text-white' : fuera ? 'text-[#b0bec5]' : 'text-text-secondary'
+                      }`}
+                    >
+                      {Number(f.slice(8))}
+                    </span>
+                    {f === hoy && <span className="hidden text-[10px] font-bold text-[#7b1fa2] sm:inline">HOY ✨</span>}
                   </span>
                   {/* Celular: puntos de color. Pantalla grande: chips con la sede. */}
                   <span className="flex flex-wrap gap-0.5 sm:hidden">
                     {evs.map((e, i) => (
-                      <span key={i} className="h-2 w-2 rounded-full" style={{ background: ESTADO_EVENTO[e.estado].fg }} />
+                      <span key={i} className="h-2 w-2 rounded-full" style={{ background: temaDeSede(e.sede).de }} />
                     ))}
                   </span>
                   <span className="hidden flex-col gap-0.5 sm:flex">
-                    {evs.slice(0, 3).map((e, i) => (
-                      <span
-                        key={i}
-                        className="truncate rounded-sm px-1 py-px text-[10px] font-medium"
-                        style={{ background: ESTADO_EVENTO[e.estado].bg, color: ESTADO_EVENTO[e.estado].fg }}
-                        title={`${e.sede} · ${tipoTxt(e.tipo)} · ${ESTADO_EVENTO[e.estado].t}`}
-                      >
-                        {e.sede}
-                      </span>
-                    ))}
+                    {evs.slice(0, 3).map((e, i) => {
+                      const tm = temaDeSede(e.sede);
+                      return (
+                        <span
+                          key={i}
+                          className="truncate rounded px-1 py-px text-[10px] font-semibold"
+                          style={{ background: tm.suave, color: tm.texto, borderLeft: `3px solid ${tm.de}`, opacity: e.estado === 'CERRADO' ? 0.75 : 1 }}
+                          title={`${e.sede} · ${tipoTxt(e.tipo)} · ${ESTADO_EVENTO[e.estado].t}`}
+                        >
+                          {ESTADO_EVENTO[e.estado].e} {tm.emoji} {corto(e.sede)}
+                        </span>
+                      );
+                    })}
                     {evs.length > 3 && <span className="text-[10px] text-text-secondary">+{evs.length - 3} más</span>}
                   </span>
                 </button>
@@ -322,15 +357,22 @@ export const CalendarioInventarios: React.FC<{
           </div>
         )}
         {resumen.length > 0 && (
-          <p className="mt-2 text-xs text-text-secondary">
-            Este mes: {resumen.map((x) => `${x.n} ${ESTADO_EVENTO[x.k].t.toLowerCase()}`).join(' · ')}
-          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {resumen.map((x) => (
+              <span key={x.k} className="rounded-full px-3 py-1 text-xs font-medium" style={{ background: ESTADO_EVENTO[x.k].bg, color: ESTADO_EVENTO[x.k].fg }}>
+                {ESTADO_EVENTO[x.k].e} {x.n} {ESTADO_EVENTO[x.k].t.toLowerCase()}
+              </span>
+            ))}
+          </div>
         )}
+        </div>
       </div>
 
       <div className="rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-[15px] font-medium text-tinta">{dia ? cap(fechaLarga(dia)) : `Todo ${mes.toLocaleDateString('es-CO', { month: 'long' })}`}</h3>
+          <h3 className="text-[15px] font-medium text-tinta">
+            {dia ? `${dia === hoy ? '✨ Hoy, ' : '🗓️ '}${dia === hoy ? fechaLarga(dia) : cap(fechaLarga(dia))}` : `🗓️ Todo ${mes.toLocaleDateString('es-CO', { month: 'long' })}`}
+          </h3>
           {dia && (
             <button onClick={() => setDia(null)} className="flex items-center gap-1 text-xs text-text-secondary hover:text-text-main">
               <X className="h-3.5 w-3.5" /> Ver todo el mes
@@ -339,27 +381,36 @@ export const CalendarioInventarios: React.FC<{
         </div>
         {!agenda.length ? (
           <p className="py-6 text-center text-sm text-text-secondary">
+            <span className="mb-1 block text-2xl" aria-hidden="true">☕</span>
             No hay inventarios {dia ? 'este día' : 'este mes'}.{admin ? ' Usa "Programar inventario" para agendar uno.' : ''}
           </p>
         ) : (
-          <ul className="divide-y divide-linea">
+          <ul className="space-y-2">
             {agenda.map((e, i) => {
               const est = ESTADO_EVENTO[e.estado];
+              const tm = temaDeSede(e.sede);
               const abrible = puedeContar && !e.conteo_id && e.programacion_id && e.estado !== 'PROGRAMADO' && sedes.includes(e.sede);
               const abribleAntes = puedeContar && !e.conteo_id && e.programacion_id && e.estado === 'PROGRAMADO' && e.fecha === hoy && sedes.includes(e.sede);
               return (
-                <li key={`${e.programacion_id}-${e.conteo_id}-${e.fecha}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
+                <li
+                  key={`${e.programacion_id}-${e.conteo_id}-${e.fecha}-${i}`}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-linea px-3 py-2.5"
+                  style={{ borderLeft: `5px solid ${tm.de}`, background: `linear-gradient(90deg, ${tm.suave}, #ffffff 45%)` }}
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg" style={{ background: tm.suave }} aria-hidden="true">
+                    {tm.emoji}
+                  </span>
                   <span className="rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ background: est.bg, color: est.fg }}>
-                    {est.t}
+                    {est.e} {est.t}
                   </span>
                   <div className="min-w-[180px] flex-1">
                     <p className="text-sm text-text-main">
-                      <b>{e.sede}</b> · {tipoTxt(e.tipo)}
+                      <b style={{ color: tm.texto }}>{e.sede}</b> · {e.tipo === 'CICLICO' ? '🔁' : '📦'} {tipoTxt(e.tipo)}
                       {e.nombre ? ` · ${e.nombre}` : ''}
                     </p>
                     <p className="text-[11px] text-text-secondary">
                       {!dia && `${cap(fechaLarga(e.fecha))} · `}
-                      {e.hora ? `${hora12(e.hora)}` : 'Sin programar'}
+                      {e.hora ? `🕖 ${hora12(e.hora)}` : 'Sin programar'}
                       {e.repetir === 'SEMANAL' ? ' · cada semana' : ''}
                       {e.conteo_id ? ` · Inventario #${e.conteo_id}: ${e.contados}/${e.articulos} contados` : ''}
                     </p>
