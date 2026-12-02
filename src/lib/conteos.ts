@@ -305,6 +305,26 @@ export async function sumarConteo(itemId: number, cantidad: number, detalle?: Re
   err(error);
 }
 
+/**
+ * Archivo para subir al POS: solo "Codigo de barras" y "Contado", separado por ";"
+ * y con coma decimal (como exporta HioPOS). Lo no contado sale en 0.
+ */
+export async function descargarCsvPos(id: number, nombreArchivo: string) {
+  const d = await leerDetalle(id);
+  const suma = new Map<number, number>();
+  for (const r of d.registros) suma.set(r.item_id, (suma.get(r.item_id) ?? 0) + r.cantidad);
+  const n = (x: number) => String(Math.round(x * 1000) / 1000).replace('.', ',');
+  const lineas = ['Codigo de barras;Contado', ...d.items.filter((i) => i.codigo).map((i) => `${i.codigo};${n(suma.get(i.id) ?? 0)}`)];
+  const url = URL.createObjectURL(new Blob([lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${nombreArchivo.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 /** Corrige una cantidad ya guardada (queda la cantidad original y quién la corrigió). */
 export async function corregirRegistro(id: number, cantidad: number) {
   const { error } = await supabase.rpc('cruce_conteo_corregir_registro', { p_registro: id, p_cantidad: cantidad });
