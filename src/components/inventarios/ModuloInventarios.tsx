@@ -17,6 +17,7 @@ import {
   leerStockHioPOS,
   listarConteos,
   marcaDeSede,
+  marcarPos,
   misSedes,
   vincularProgramacion,
   type ConteoResumen,
@@ -415,6 +416,43 @@ export const ModuloInventarios: React.FC = () => {
                         <EstadoChip estado={c.estado} />
                         {c.estado === 'CERRADO' && c.cerrado_por && (
                           <span className="ml-2 text-[11px] text-text-secondary">por {c.cerrado_por}</span>
+                        )}
+                        {c.estado === 'CERRADO' && c.pos_estado && (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                              style={{
+                                background: { PENDIENTE: '#fff3e0', SUBIDO: '#e8f5e9', ERROR: '#fdecea', MANUAL: '#eceff1' }[c.pos_estado],
+                                color: { PENDIENTE: '#bf360c', SUBIDO: '#1b5e20', ERROR: '#b71c1c', MANUAL: '#455a64' }[c.pos_estado],
+                              }}
+                              title={c.pos_estado === 'ERROR' ? c.pos_error ?? '' : undefined}
+                            >
+                              {c.pos_estado === 'PENDIENTE'
+                                ? 'HioPOS: lo sube el bot'
+                                : c.pos_estado === 'SUBIDO'
+                                  ? `En HioPOS: ${c.pos_documento ?? ''}`
+                                  : c.pos_estado === 'ERROR'
+                                    ? 'HioPOS: error al subir'
+                                    : 'HioPOS: subido a mano'}
+                            </span>
+                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'PENDIENTE' || c.pos_estado === 'ERROR') && (
+                              <button
+                                onClick={() => marcarPos(c.id, 'MANUAL').then(cargar).catch((e) => setError((e as Error).message))}
+                                className="text-[10px] text-text-secondary underline hover:text-text-main"
+                                title="Si ya lo subiste a HioPOS a mano, márcalo para que el bot no lo vuelva a subir"
+                              >
+                                Ya lo subí a mano
+                              </button>
+                            )}
+                            {(rol === 'admin' || rol === 'editor') && c.pos_estado === 'ERROR' && (
+                              <button
+                                onClick={() => marcarPos(c.id, 'PENDIENTE').then(cargar).catch((e) => setError((e as Error).message))}
+                                className="text-[10px] text-marca underline"
+                              >
+                                Reintentar
+                              </button>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="px-3 py-2">
