@@ -38,8 +38,8 @@ export interface ConteoResumen {
   reabierto_en: string | null;
   articulos: number;
   contados: number;
-  /** Subida a HioPOS: PENDIENTE (la hará el bot) · REVISAR (el bot lo dejó listo sin finalizar) · SUBIDO · ERROR · MANUAL (subido a mano). */
-  pos_estado: 'PENDIENTE' | 'REVISAR' | 'SUBIDO' | 'ERROR' | 'MANUAL' | null;
+  /** Subida a HioPOS: LISTO (cerrado, esperando la orden "Cargar al ERP") · PENDIENTE (en cola del robot) · REVISAR (el robot lo dejó sin finalizar) · SUBIDO · ERROR · MANUAL (subido a mano). */
+  pos_estado: 'LISTO' | 'PENDIENTE' | 'REVISAR' | 'SUBIDO' | 'ERROR' | 'MANUAL' | null;
   pos_documento: string | null;
   pos_subido_en: string | null;
   pos_error: string | null;
@@ -445,6 +445,30 @@ export async function pedirAbrirRobot(programacionId: number, fecha: string) {
 export async function pedirSubirRobot(conteoId: number) {
   const { error } = await supabase.rpc('cruce_bot_pedir_subir', { p_conteo: conteoId });
   err(error);
+}
+
+/** Lo que espera orden o está en cola del robot (solo administrador/editor). */
+export interface ColaRobot {
+  por_cargar_erp: { id: number; sede: string; tipo: 'COMPLETO' | 'CICLICO'; fecha: string; estado: string; error: string | null; serie: string | null; cerrado_en: string }[];
+  en_cola_erp: number;
+  en_cola_abrir: number;
+}
+export async function leerColaRobot(): Promise<ColaRobot | null> {
+  const { data, error } = await supabase.rpc('cruce_bot_cola');
+  err(error);
+  return (data as ColaRobot) ?? null;
+}
+/** Orden al robot: cargar a HioPOS (ERP) estos inventarios cerrados. */
+export async function ordenCargarErp(ids: number[]): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_bot_cargar_erp', { p_conteos: ids });
+  err(error);
+  return Number(data);
+}
+/** Orden al robot: bajar el stock de HioPOS y abrir estos inventarios programados. */
+export async function ordenCargarInventarios(items: { programacion_id: number; fecha: string }[]): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_bot_cargar_inventarios', { p_items: items });
+  err(error);
+  return Number(data);
 }
 
 export interface LogBot {
