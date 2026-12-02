@@ -377,16 +377,17 @@ export async function sumarConteo(itemId: number, cantidad: number, detalle?: Re
 }
 
 /**
- * Archivo para subir al POS: solo "Codigo de barras" y "Contado", separado por ";"
- * y con coma decimal (como exporta HioPOS). Lo no contado sale en 0.
+ * Archivo para subir al POS (HioPOS → Inventarios → Importar líneas): solo
+ * "Codigo de barras" y "Contado", separado por ";", con PUNTO decimal y
+ * UTF-8 con BOM (lo que HioPOS propone por defecto al parsear). Lo no contado sale en 0.
  */
 export async function descargarCsvPos(id: number, nombreArchivo: string) {
   const d = await leerDetalle(id);
   const suma = new Map<number, number>();
   for (const r of d.registros) suma.set(r.item_id, (suma.get(r.item_id) ?? 0) + r.cantidad);
-  const n = (x: number) => String(Math.round(x * 1000) / 1000).replace('.', ',');
+  const n = (x: number) => String(Math.round(x * 1000) / 1000);
   const lineas = ['Codigo de barras;Contado', ...d.items.filter((i) => i.codigo).map((i) => `${i.codigo};${n(suma.get(i.id) ?? 0)}`)];
-  const url = URL.createObjectURL(new Blob([lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = `${nombreArchivo.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.csv`;
