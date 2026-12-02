@@ -422,6 +422,31 @@ export async function marcarPos(id: number, estado: 'PENDIENTE' | 'MANUAL') {
   err(error);
 }
 
+/** Estado del robot de inventarios que corre en el PC (último latido). */
+export interface EstadoRobot {
+  host: string;
+  en: string;
+  estado: string;
+  detalle: string | null;
+  version: string | null;
+  hace_seg: number;
+}
+export async function estadoRobot(): Promise<EstadoRobot | null> {
+  const { data, error } = await supabase.rpc('cruce_bot_estado');
+  err(error);
+  return ((data ?? []) as EstadoRobot[])[0] ?? null;
+}
+/** Pide al robot del PC que abra ya un inventario programado (baja el stock de HioPOS). */
+export async function pedirAbrirRobot(programacionId: number, fecha: string) {
+  const { error } = await supabase.rpc('cruce_bot_pedir_abrir', { p_programacion: programacionId, p_fecha: fecha });
+  err(error);
+}
+/** Pide al robot del PC que suba (o reintente) a HioPOS un inventario cerrado. */
+export async function pedirSubirRobot(conteoId: number) {
+  const { error } = await supabase.rpc('cruce_bot_pedir_subir', { p_conteo: conteoId });
+  err(error);
+}
+
 export interface LogBot {
   id: number;
   en: string;
