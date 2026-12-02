@@ -15,15 +15,80 @@ const num = (s: string) => {
 const fmt = (n: number) => n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 const NOMBRE_UNIDAD: Record<string, string> = { ONZA: 'onzas', ML: 'ml', GRAMOS: 'g', UNIDADES: 'botellas', COPA: 'copas (150 ml)', OTRA: '' };
 
+/** Colores y emoji de cada sede (la calculadora se viste con los de la sede que cuenta). */
+interface Tema {
+  emoji: string;
+  de: string; // color principal (botones, total)
+  a: string; // segundo color del degradado
+  suave: string; // fondo claro
+  texto: string; // texto oscuro sobre el fondo claro
+}
+const TEMAS: { clave: RegExp; tema: Tema }[] = [
+  { clave: /AMSTERDAM/, tema: { emoji: '🌷', de: '#c62828', a: '#ef6c00', suave: '#fff3e0', texto: '#8e2a0b' } },
+  { clave: /LAURELES/, tema: { emoji: '🌿', de: '#2e7d32', a: '#7cb342', suave: '#f1f8e9', texto: '#1b5e20' } },
+  { clave: /PROVENZA/, tema: { emoji: '🍇', de: '#6a1b9a', a: '#ab47bc', suave: '#f3e5f5', texto: '#4a148c' } },
+  { clave: /DISTRITO VERA|VERA/, tema: { emoji: '🌺', de: '#ad1457', a: '#ec407a', suave: '#fce4ec', texto: '#880e4f' } },
+  { clave: /MALANGA/, tema: { emoji: '🌴', de: '#00695c', a: '#26a69a', suave: '#e0f2f1', texto: '#004d40' } },
+  { clave: /PLANTA|PRODUCCI/, tema: { emoji: '🏭', de: '#1565c0', a: '#42a5f5', suave: '#e3f2fd', texto: '#0d47a1' } },
+];
+const OTROS: Tema[] = [
+  { emoji: '🌶️', de: '#d84315', a: '#ffa726', suave: '#fbe9e7', texto: '#bf360c' },
+  { emoji: '🍋', de: '#827717', a: '#c0ca33', suave: '#f9fbe7', texto: '#5f5a0c' },
+  { emoji: '🌊', de: '#0277bd', a: '#29b6f6', suave: '#e1f5fe', texto: '#01579b' },
+];
+export function temaDeSede(sede: string | undefined): Tema {
+  const s = (sede ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const t = TEMAS.find((x) => x.clave.test(s));
+  if (t) return t.tema;
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return OTROS[h % OTROS.length];
+}
+/** Emoji según el licor. */
+function emojiLicor(articulo: string, unidad: string) {
+  const a = articulo.toUpperCase();
+  if (/CERVEZA|BARRIL|CLUB COLOMBIA|AGUILA|CORONA|STELLA|HEINEKEN/.test(a)) return '🍺';
+  if (/CHAMPA|ESPUMOSO|PROSECCO|CAVA/.test(a)) return '🍾';
+  if (unidad === 'COPA' || /VINO|MALBEC|CABERNET|MERLOT|SAUVIGNON|CHARDONNAY|ROSADO|TINTO/.test(a)) return '🍷';
+  if (/GINEBRA|GIN\b|VODKA|ABSOLUT|SMIRNOFF|GORDON|TANQUERAY|BOMBAY|HENDRICK|APEROL|CAMPARI|VERMOUTH|MARTINI/.test(a)) return '🍸';
+  if (/TEQUILA|MEZCAL|PISCO|AGUARDIENTE/.test(a)) return '🌵';
+  if (/WHISK|RON\b|BRANDY|COGNAC|BUCHANAN|JOHNNIE|OLD PARR/.test(a)) return '🥃';
+  return '🍶';
+}
+/** Mensajito según cuánto queda en la botella. */
+const humor = (p: number) => (p >= 0.85 ? 'casi llena 😎' : p >= 0.5 ? 'va por la mitad 🙂' : p >= 0.2 ? 'se está acabando 😬' : 'últimos tragos 🫣');
+
+/** Botellita que se llena según lo que queda. */
+const Botella: React.FC<{ pct: number; color: string }> = ({ pct, color }) => {
+  const p = Math.max(0, Math.min(1, pct));
+  return (
+    <svg width="18" height="34" viewBox="0 0 18 34" aria-hidden="true" className="shrink-0">
+      <defs>
+        <clipPath id="cuerpo">
+          <path d="M6 1h6v6c0 1 4 3 4 7v16a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V14c0-4 4-6 4-7z" />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#cuerpo)">
+        <rect x="0" y="0" width="18" height="34" fill="#eceff1" />
+        <rect x="0" y={34 - 26 * p} width="18" height={26 * p} fill={color} opacity="0.85" />
+      </g>
+      <path d="M6 1h6v6c0 1 4 3 4 7v16a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V14c0-4 4-6 4-7z" fill="none" stroke="#90a4ae" strokeWidth="1.2" />
+    </svg>
+  );
+};
+
 export const CalculadoraLicor: React.FC<{
   item: ItemConteo;
+  sede?: string;
   peso: PesoLicor | undefined;
   puedeGuardarPeso: boolean;
   onSumar: (cantidad: number, detalle: Record<string, unknown>) => Promise<void>;
   onPesoGuardado: () => void;
   onCerrar: () => void;
-}> = ({ item, peso, puedeGuardarPeso, onSumar, onPesoGuardado, onCerrar }) => {
+}> = ({ item, sede, peso, puedeGuardarPeso, onSumar, onPesoGuardado, onCerrar }) => {
   const unidad = unidadCalc(item.subarticulo);
+  const tema = temaDeSede(sede);
+  const licor = emojiLicor(item.articulo, unidad);
   const [vacio, setVacio] = useState(peso ? String(peso.peso_vacio_g) : '');
   const [ml, setMl] = useState(() => {
     const c = peso ? contenidoBotella(peso, item.articulo) : contenidoBotella({ contenido_ml: null }, item.articulo);
@@ -46,6 +111,9 @@ export const CalculadoraLicor: React.FC<{
   const abiertas = datos ? pesos.map((g) => ({ g, ...calcularBotella(datos, g, unidad, item.articulo) })) : [];
   const faltaContenido = abiertas.some((a) => !Number.isFinite(a.valor));
   const total = Math.round(abiertas.reduce((s, a) => s + (Number.isFinite(a.valor) ? a.valor : 0), 0) * 100) / 100;
+  // Cuánto queda de cada botella (si se sabe cuántos ml trae): para la botellita y el mensajito
+  const mlBotella = datos ? contenidoBotella(datos, item.articulo) : null;
+  const pctDe = (mlQueda: number) => (mlBotella ? mlQueda / mlBotella : null);
 
   const agregarPeso = () => {
     const g = num(pesoActual);
@@ -90,38 +158,43 @@ export const CalculadoraLicor: React.FC<{
       <div
         role="dialog"
         aria-label="Calculadora de licores"
-        className="w-full max-w-lg rounded border border-linea bg-white shadow-xl"
-        style={{ borderTop: '4px solid #ef6c00' }}
+        className="w-full max-w-lg overflow-hidden rounded-lg bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-linea px-5 py-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-[16px] font-medium text-tinta">
-              <Calculator className="h-5 w-5 text-[#ef6c00]" /> Calculadora de licores
-            </h3>
-            <p className="text-xs text-text-secondary">
-              {item.articulo} · se cuenta en {NOMBRE_UNIDAD[unidad] || item.subarticulo}
-            </p>
+        <div className="relative flex items-start justify-between gap-3 px-5 py-4 text-white" style={{ background: `linear-gradient(120deg, ${tema.de}, ${tema.a})` }}>
+          <div className="flex items-center gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/20 text-[28px] leading-none" aria-hidden="true">
+              {licor}
+            </span>
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 text-[17px] font-bold">
+                <Calculator className="h-5 w-5" /> Calculadora de licores
+              </h3>
+              <p className="truncate text-xs text-white/90">{item.articulo}</p>
+              <p className="mt-0.5 text-[11px] text-white/85">
+                {tema.emoji} {sede ?? 'Sede'} · se cuenta en <b>{NOMBRE_UNIDAD[unidad] || item.subarticulo}</b>
+              </p>
+            </div>
           </div>
-          <button onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary hover:text-text-main">
+          <button onClick={onCerrar} aria-label="Cerrar" className="rounded-full p-1 text-white/90 hover:bg-white/20 hover:text-white">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="space-y-4 p-5">
           {/* Datos de la botella */}
-          <div className="rounded border border-linea bg-fondo p-3">
-            <p className="mb-2 text-xs font-medium text-text-main">
-              Datos de la botella {peso ? `(registrados${peso.articulo !== item.articulo.toUpperCase() ? ` como "${peso.articulo}"` : ''})` : '(no registrados: escribe al menos el peso vacía)'}
+          <div className="rounded-lg border p-3" style={{ background: tema.suave, borderColor: `${tema.de}33` }}>
+            <p className="mb-2 text-xs font-medium" style={{ color: tema.texto }}>
+              🍾 Datos de la botella {peso ? `(registrados${peso.articulo !== item.articulo.toUpperCase() ? ` como "${peso.articulo}"` : ''})` : '(no registrados: escribe al menos el peso vacía)'}
             </p>
             <div className={`grid gap-2 ${unidad === 'UNIDADES' ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <label className="text-[11px] text-text-secondary">
-                Vacía (g) *
+                🫙 Vacía (g) *
                 <input inputMode="decimal" value={vacio} onChange={(e) => setVacio(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} className={campo} />
               </label>
               {unidad === 'UNIDADES' && (
               <label className="text-[11px] text-text-secondary">
-                Contenido (ml)
+                💧 Contenido (ml)
                 <input inputMode="decimal" value={ml} onChange={(e) => setMl(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} className={campo} />
               </label>
               )}
@@ -142,7 +215,7 @@ export const CalculadoraLicor: React.FC<{
 
           {/* Botellas abiertas */}
           <div>
-            <p className="text-xs text-text-secondary">Peso de cada botella destapada (g). La báscula en ceros (TARA) antes de ponerla.</p>
+            <p className="text-xs text-text-secondary">⚖️ Pesa cada botella destapada (g). Pon la báscula en ceros (TARA) antes de ponerla.</p>
             <div className="mt-1 flex gap-2">
               <input
                 inputMode="decimal"
@@ -158,56 +231,65 @@ export const CalculadoraLicor: React.FC<{
                 placeholder="Ej.: 812"
                 className="h-9 flex-1 rounded-sm border border-linea px-2.5 text-sm tabular-nums"
               />
-              <button type="button" onClick={agregarPeso} className="flex h-9 items-center gap-1 rounded-sm border border-marca px-3 text-sm text-marca hover:bg-marca-suave">
+              <button
+                type="button"
+                onClick={agregarPeso}
+                className="flex h-9 items-center gap-1 rounded-sm px-3 text-sm font-medium text-white shadow-sm hover:brightness-110"
+                style={{ background: tema.de }}
+              >
                 <Plus className="h-4 w-4" /> Agregar
               </button>
             </div>
             {pesos.length > 0 && (
-              <table className="mt-2 w-full text-xs">
-                <thead>
-                  <tr className="text-left">
-                    <th className="px-2 py-1">Peso</th>
-                    <th className="px-2 py-1 text-right">− vacía</th>
-                    <th className="px-2 py-1 text-right">Queda</th>
-                    <th className="px-2 py-1" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {pesos.map((g, i) => {
-                    const a = abiertas[i];
-                    return (
-                      <tr key={i} className="border-b border-linea">
-                        <td className="px-2 py-1 tabular-nums">{fmt(g)} g</td>
-                        <td className="px-2 py-1 text-right tabular-nums">{a ? `${fmt(a.neto)} g` : '—'}</td>
-                        <td className="px-2 py-1 text-right font-medium tabular-nums">{a && Number.isFinite(a.valor) ? `${fmt(a.valor)} ${NOMBRE_UNIDAD[unidad]}` : '—'}</td>
-                        <td className="px-2 py-1 text-right">
-                          <button onClick={() => setPesos(pesos.filter((_, k) => k !== i))} aria-label="Quitar peso" className="text-text-secondary hover:text-[#d32f2f]">
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <ul className="mt-2 space-y-1.5">
+                {pesos.map((g, i) => {
+                  const a = abiertas[i];
+                  const pct = a ? pctDe(a.ml) : null;
+                  return (
+                    <li key={i} className="flex items-center gap-3 rounded-lg border border-linea px-3 py-2 text-xs">
+                      {pct !== null ? <Botella pct={pct} color={tema.de} /> : <span className="text-lg">{licor}</span>}
+                      <div className="min-w-0 flex-1">
+                        <p className="tabular-nums text-text-secondary">
+                          Botella {i + 1}: {fmt(g)} g − vacía = <b className="text-text-main">{a ? `${fmt(a.neto)} g` : '—'}</b>
+                        </p>
+                        {pct !== null && <p className="text-[11px] text-text-secondary">{Math.round(Math.max(0, pct) * 100)}% · {humor(pct)}</p>}
+                      </div>
+                      <span className="whitespace-nowrap text-sm font-bold tabular-nums" style={{ color: tema.texto }}>
+                        {a && Number.isFinite(a.valor) ? `${fmt(a.valor)} ${NOMBRE_UNIDAD[unidad]}` : '—'}
+                      </span>
+                      <button onClick={() => setPesos(pesos.filter((_, k) => k !== i))} aria-label="Quitar peso" className="text-text-secondary hover:text-[#d32f2f]">
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {!pesos.length && (
+              <p className="mt-3 rounded-lg border border-dashed border-linea py-4 text-center text-xs text-text-secondary">
+                {licor} Aún no hay botellas pesadas. Escribe el peso y pulsa Enter.
+              </p>
             )}
           </div>
 
           {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
 
-          <div className="flex items-center justify-between gap-3 rounded bg-[#fff3e0] px-4 py-3">
+          <div className="flex items-center justify-between gap-3 rounded-lg px-4 py-3" style={{ background: tema.suave, border: `1px solid ${tema.de}33` }}>
             <div>
-              <p className="text-[11px] text-[#a84300]">Total a sumar</p>
-              <p className="text-xl font-bold tabular-nums text-[#a84300]">
-                {fmt(total)} {NOMBRE_UNIDAD[unidad]}
+              <p className="text-[11px]" style={{ color: tema.texto }}>
+                {pesos.length ? `🥂 Total de ${pesos.length} botella${pesos.length === 1 ? '' : 's'}` : 'Total a sumar'}
+              </p>
+              <p className="text-2xl font-extrabold tabular-nums" style={{ color: tema.texto }}>
+                {fmt(total)} <span className="text-sm font-semibold">{NOMBRE_UNIDAD[unidad]}</span>
               </p>
             </div>
             <button
               onClick={sumar}
               disabled={ocupado || !datos || !pesos.length}
-              className="flex h-10 items-center gap-2 rounded-sm bg-[#ef6c00] px-4 text-sm font-medium text-white hover:bg-[#e65100] disabled:opacity-50"
+              className="flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold text-white shadow-md transition hover:scale-[1.03] hover:brightness-110 disabled:scale-100 disabled:opacity-50"
+              style={{ background: `linear-gradient(120deg, ${tema.de}, ${tema.a})` }}
             >
-              {ocupado && <Loader2 className="h-4 w-4 animate-spin" />}
+              {ocupado ? <Loader2 className="h-4 w-4 animate-spin" /> : <span aria-hidden="true">✅</span>}
               Sumar al conteo
             </button>
           </div>

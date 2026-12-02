@@ -866,6 +866,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
       {calc && (
         <CalculadoraLicor
           item={calc}
+          sede={conteo.sede}
           peso={pesoDe(calc)}
           puedeGuardarPeso={puedeGuardarPeso}
           onSumar={async (cantidad, detalle) => {
