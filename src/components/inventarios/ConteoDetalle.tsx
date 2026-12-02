@@ -107,8 +107,8 @@ const RegistroFila: React.FC<{
         )}
         {r.detalle?.calculadora ? (
           <span className="ml-1 text-[#a84300]">
-            · calculadora: {String(r.detalle.botellas_cerradas ?? 0)} cerradas
-            {(r.detalle.pesos_g as number[] | undefined)?.length ? ` + pesadas ${(r.detalle.pesos_g as number[]).map((g) => `${fmt(g)} g`).join(', ')}` : ''}
+            · calculadora{Number(r.detalle.botellas_cerradas) ? `: ${String(r.detalle.botellas_cerradas)} cerradas +` : ':'}
+            {(r.detalle.pesos_g as number[] | undefined)?.length ? ` pesadas ${(r.detalle.pesos_g as number[]).map((g) => `${fmt(g)} g`).join(', ')}` : ''}
           </span>
         ) : null}
       </span>

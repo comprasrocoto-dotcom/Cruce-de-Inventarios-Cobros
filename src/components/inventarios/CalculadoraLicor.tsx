@@ -2,11 +2,11 @@
  * Calculadora de licores: la sede pesa cada botella abierta y la app resta el
  * peso de la botella vacía y lo convierte con la fórmula del negocio:
  * 1 oz = 31,25 g · 1 copa = 150 ml (vino) · cerveza/barril 1 ml = 1,01 g.
- * Las botellas cerradas se cuentan enteras. El total se SUMA al conteo.
+ * Solo se pesan botellas destapadas (las cerradas se cuentan aparte). El total se SUMA al conteo.
  */
 import React, { useMemo, useState } from 'react';
 import { Calculator, Loader2, Plus, X } from 'lucide-react';
-import { botellaLlena, calcularBotella, contenidoBotella, guardarPeso, unidadCalc, type ItemConteo, type PesoLicor } from '../../lib/conteos';
+import { calcularBotella, contenidoBotella, guardarPeso, unidadCalc, type ItemConteo, type PesoLicor } from '../../lib/conteos';
 
 const num = (s: string) => {
   const n = Number(String(s).replace(',', '.'));
@@ -30,7 +30,6 @@ export const CalculadoraLicor: React.FC<{
     return c ? String(c) : '';
   });
   const [guardarParaTodos, setGuardarParaTodos] = useState(!peso && puedeGuardarPeso);
-  const [cerradas, setCerradas] = useState('');
   const [pesoActual, setPesoActual] = useState('');
   const [pesos, setPesos] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +44,8 @@ export const CalculadoraLicor: React.FC<{
   }, [vacio, ml, item.articulo, peso?.articulo]);
 
   const abiertas = datos ? pesos.map((g) => ({ g, ...calcularBotella(datos, g, unidad, item.articulo) })) : [];
-  const nCerradas = Math.max(0, Math.floor(num(cerradas) || 0));
-  const porLlena = datos ? botellaLlena(datos, unidad, item.articulo) : NaN;
-  const faltaContenido = (nCerradas > 0 || unidad === 'UNIDADES') && !Number.isFinite(porLlena) || abiertas.some((a) => !Number.isFinite(a.valor));
-  const total = Math.round(((nCerradas ? nCerradas * (porLlena || 0) : 0) + abiertas.reduce((s, a) => s + (Number.isFinite(a.valor) ? a.valor : 0), 0)) * 100) / 100;
+  const faltaContenido = abiertas.some((a) => !Number.isFinite(a.valor));
+  const total = Math.round(abiertas.reduce((s, a) => s + (Number.isFinite(a.valor) ? a.valor : 0), 0) * 100) / 100;
 
   const agregarPeso = () => {
     const g = num(pesoActual);
@@ -62,8 +59,8 @@ export const CalculadoraLicor: React.FC<{
   const sumar = async () => {
     if (!datos) return setError('Falta el peso de la botella vacía.');
     if (unidad === 'OTRA') return setError(`La calculadora no convierte a "${item.subarticulo}". Cuenta este artículo a mano.`);
-    if (faltaContenido) return setError('Escribe cuántos ml trae la botella: hace falta para las botellas cerradas.');
-    if (!nCerradas && !pesos.length) return setError('Agrega al menos una botella (cerrada o pesada).');
+    if (faltaContenido) return setError('Escribe cuántos ml trae la botella.');
+    if (!pesos.length) return setError('Agrega al menos una botella pesada.');
     setOcupado(true);
     setError(null);
     try {
@@ -73,7 +70,6 @@ export const CalculadoraLicor: React.FC<{
       }
       await onSumar(total, {
         calculadora: true,
-        botellas_cerradas: nCerradas,
         pesos_g: pesos,
         peso_vacio_g: datos.peso_vacio_g,
         peso_lleno_g: datos.peso_lleno_g,
@@ -118,20 +114,21 @@ export const CalculadoraLicor: React.FC<{
             <p className="mb-2 text-xs font-medium text-text-main">
               Datos de la botella {peso ? `(registrados${peso.articulo !== item.articulo.toUpperCase() ? ` como "${peso.articulo}"` : ''})` : '(no registrados: escribe al menos el peso vacía)'}
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${unidad === 'UNIDADES' ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <label className="text-[11px] text-text-secondary">
                 Vacía (g) *
                 <input inputMode="decimal" value={vacio} onChange={(e) => setVacio(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} className={campo} />
               </label>
+              {unidad === 'UNIDADES' && (
               <label className="text-[11px] text-text-secondary">
                 Contenido (ml)
                 <input inputMode="decimal" value={ml} onChange={(e) => setMl(e.target.value)} readOnly={!!peso && !puedeGuardarPeso} className={campo} />
               </label>
+              )}
             </div>
             {datos && (
               <p className="mt-2 text-[11px] text-text-secondary">
                 1 oz = 31,25 g · 1 copa = 150 ml · cerveza/barril 1 ml = 1,01 g.
-                {Number.isFinite(porLlena) && ` Botella llena = ${fmt(porLlena)} ${NOMBRE_UNIDAD[unidad]}.`}
               </p>
             )}
             {puedeGuardarPeso && (
@@ -142,11 +139,6 @@ export const CalculadoraLicor: React.FC<{
             )}
           </div>
 
-          {/* Botellas cerradas */}
-          <label className="block text-xs text-text-secondary">
-            Botellas cerradas (llenas)
-            <input inputMode="numeric" value={cerradas} onChange={(e) => setCerradas(e.target.value)} placeholder="0" className={campo} />
-          </label>
 
           {/* Botellas abiertas */}
           <div>
@@ -212,7 +204,7 @@ export const CalculadoraLicor: React.FC<{
             </div>
             <button
               onClick={sumar}
-              disabled={ocupado || !datos || (!nCerradas && !pesos.length)}
+              disabled={ocupado || !datos || !pesos.length}
               className="flex h-10 items-center gap-2 rounded-sm bg-[#ef6c00] px-4 text-sm font-medium text-white hover:bg-[#e65100] disabled:opacity-50"
             >
               {ocupado && <Loader2 className="h-4 w-4 animate-spin" />}
