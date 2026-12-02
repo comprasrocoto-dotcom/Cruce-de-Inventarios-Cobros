@@ -6,7 +6,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Loader2, Trash2, X } from 'lucide-react';
-import { borrarProgramacion, leerCalendario, leerLogBot, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario, type LogBot } from '../../lib/conteos';
+import { borrarProgramacion, leerCalendario, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario } from '../../lib/conteos';
+import { PanelRobot } from './PanelRobot';
 
 export const ESTADO_EVENTO: Record<EventoCalendario['estado'], { t: string; bg: string; fg: string }> = {
   PROGRAMADO: { t: 'Programado', bg: '#e3f2fd', fg: '#0d47a1' },
@@ -139,48 +140,6 @@ const Programar: React.FC<{ sedes: string[]; fechaInicial: string; onListo: () =
         </button>
       </div>
     </form>
-  );
-};
-
-/** Últimos movimientos del bot de HioPOS (solo administrador/editor). */
-const PanelBot: React.FC = () => {
-  const [log, setLog] = useState<LogBot[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    leerLogBot()
-      .then(setLog)
-      .catch((e) => setError((e as Error).message));
-  }, []);
-  const cuando = (s: string) => new Date(s).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  return (
-    <div className="rounded border border-linea bg-white p-4 shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-      <h3 className="mb-1 flex items-center gap-2 text-[15px] font-medium text-tinta">
-        <Bot className="h-4 w-4" /> Bot de HioPOS
-      </h3>
-      <p className="mb-2 text-xs text-text-secondary">
-        Robot del PC (C:\robot-hiopos\ROBOT_INVENTARIOS): cuando llega la hora programada baja el stock de HioPOS y abre el inventario;
-        cuando se cierra, lo sube a HioPOS y lo regulariza (cíclico: solo cambia lo contado; completo: lo no contado queda en 0).
-      </p>
-      {error && <p className="text-sm text-[#b71c1c]">{error}</p>}
-      {log === null ? (
-        !error && <Loader2 className="h-4 w-4 animate-spin text-marca" />
-      ) : !log.length ? (
-        <p className="text-sm text-text-secondary">Todavía no ha hecho nada.</p>
-      ) : (
-        <ul className="divide-y divide-linea text-sm">
-          {log.map((l) => (
-            <li key={l.id} className="flex flex-wrap gap-x-3 py-1.5">
-              <span className="w-28 shrink-0 text-xs text-text-secondary">{cuando(l.en)}</span>
-              <span className={`w-16 shrink-0 text-xs font-medium ${l.ok ? 'text-[#1b5e20]' : 'text-[#b71c1c]'}`}>{l.accion}</span>
-              <span className="min-w-0 flex-1 break-words text-xs">
-                {l.conteo_id ? `#${l.conteo_id} · ` : ''}
-                {l.detalle}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 };
 
@@ -472,7 +431,7 @@ export const CalendarioInventarios: React.FC<{
           </ul>
         )}
       </div>
-      {admin && <PanelBot />}
+      {admin && <PanelRobot onCambio={cargar} />}
     </div>
   );
 };

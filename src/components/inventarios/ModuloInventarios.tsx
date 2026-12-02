@@ -435,13 +435,15 @@ export const ModuloInventarios: React.FC = () => {
                             <span
                               className="rounded-full px-2 py-0.5 text-[10px] font-medium"
                               style={{
-                                background: { PENDIENTE: '#fff3e0', REVISAR: '#e3f2fd', SUBIDO: '#e8f5e9', ERROR: '#fdecea', MANUAL: '#eceff1' }[c.pos_estado],
-                                color: { PENDIENTE: '#bf360c', REVISAR: '#0d47a1', SUBIDO: '#1b5e20', ERROR: '#b71c1c', MANUAL: '#455a64' }[c.pos_estado],
+                                background: { LISTO: '#f3e5f5', PENDIENTE: '#fff3e0', REVISAR: '#e3f2fd', SUBIDO: '#e8f5e9', ERROR: '#fdecea', MANUAL: '#eceff1' }[c.pos_estado],
+                                color: { LISTO: '#6a1b9a', PENDIENTE: '#bf360c', REVISAR: '#0d47a1', SUBIDO: '#1b5e20', ERROR: '#b71c1c', MANUAL: '#455a64' }[c.pos_estado],
                               }}
                               title={c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR' ? c.pos_error ?? '' : undefined}
                             >
-                              {c.pos_estado === 'PENDIENTE'
-                                ? 'HioPOS: lo sube el bot'
+                              {c.pos_estado === 'LISTO'
+                                ? 'HioPOS: listo para cargar al ERP'
+                                : c.pos_estado === 'PENDIENTE'
+                                ? 'HioPOS: en cola del robot'
                                 : c.pos_estado === 'REVISAR'
                                   ? 'HioPOS: listo para revisar y finalizar'
                                 : c.pos_estado === 'SUBIDO'
@@ -450,7 +452,7 @@ export const ModuloInventarios: React.FC = () => {
                                     ? 'HioPOS: error al subir'
                                     : 'HioPOS: subido a mano'}
                             </span>
-                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'PENDIENTE' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
+                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'LISTO' || c.pos_estado === 'PENDIENTE' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
                               <button
                                 onClick={() => marcarPos(c.id, 'MANUAL').then(cargar).catch((e) => setError((e as Error).message))}
                                 className="text-[10px] text-text-secondary underline hover:text-text-main"
@@ -459,13 +461,13 @@ export const ModuloInventarios: React.FC = () => {
                                 {c.pos_estado === 'REVISAR' ? 'Ya lo revisé y finalicé' : 'Ya lo subí a mano'}
                               </button>
                             )}
-                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
+                            {(rol === 'admin' || rol === 'editor') && (c.pos_estado === 'LISTO' || c.pos_estado === 'ERROR' || c.pos_estado === 'REVISAR') && (
                               <button
                                 onClick={() => pedirSubirRobot(c.id).then(cargar).catch((e) => setError((e as Error).message))}
                                 className="text-[10px] text-marca underline"
                                 title="El robot del PC lo vuelve a subir a HioPOS"
                               >
-                                🚀 Subir de nuevo con el robot
+                                {c.pos_estado === 'LISTO' ? '🚀 Cargar al ERP' : '🚀 Subir de nuevo con el robot'}
                               </button>
                             )}
                           </div>
