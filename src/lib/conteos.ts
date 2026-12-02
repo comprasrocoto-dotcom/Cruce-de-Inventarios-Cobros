@@ -38,6 +38,11 @@ export interface ConteoResumen {
   reabierto_en: string | null;
   articulos: number;
   contados: number;
+  /** Subida a HioPOS: PENDIENTE (la hará el bot) · SUBIDO · ERROR · MANUAL (subido a mano). */
+  pos_estado: 'PENDIENTE' | 'SUBIDO' | 'ERROR' | 'MANUAL' | null;
+  pos_documento: string | null;
+  pos_subido_en: string | null;
+  pos_error: string | null;
 }
 
 export interface ItemConteo {
@@ -50,6 +55,8 @@ export interface ItemConteo {
   centro_costos: string | null;
   costo_unitario: number;
   agregado: boolean;
+  /** Código de barras en HioPOS (lo guarda el bot); si no hay, se usa la referencia. */
+  barras?: string | null;
 }
 
 export interface RegistroConteo {
@@ -386,7 +393,19 @@ export async function descargarCsvPos(id: number, nombreArchivo: string) {
   const suma = new Map<number, number>();
   for (const r of d.registros) suma.set(r.item_id, (suma.get(r.item_id) ?? 0) + r.cantidad);
   const n = (x: number) => String(Math.round(x * 1000) / 1000);
-  const lineas = ['Codigo de barras;Contado', ...d.items.filter((i) => i.codigo).map((i) => `${i.codigo};${n(suma.get(i.id) ?? 0)}`)];
+  // Código de barras de HioPOS (lo actualiza el bot); algunas referencias tienen un código de barras distinto.
+  const conCodigo = d.items.filter((i) => i.codigo);
+  const barras = new Map<string, string>();
+  const refs = [...new Set(conCodigo.filter((i) => !i.barras).map((i) => i.codigo!.toUpperCase()))];
+  for (let k = 0; k < refs.length; k += 300) {
+    const { data, error } = await supabase.from('cruce_pos_barras').select('codigo, barras').in('codigo', refs.slice(k, k + 300));
+    err(error);
+    for (const b of data ?? []) barras.set(b.codigo, b.barras);
+  }
+  const lineas = [
+    'Codigo de barras;Contado',
+    ...conCodigo.map((i) => `${i.barras || barras.get(i.codigo!.toUpperCase()) || i.codigo};${n(suma.get(i.id) ?? 0)}`),
+  ];
   const url = URL.createObjectURL(new Blob(['\uFEFF' + lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
@@ -395,6 +414,27 @@ export async function descargarCsvPos(id: number, nombreArchivo: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Estado de subida a HioPOS: PENDIENTE (que lo suba el bot) o MANUAL (ya se subió a mano). */
+export async function marcarPos(id: number, estado: 'PENDIENTE' | 'MANUAL') {
+  const { error } = await supabase.rpc('cruce_pos_marcar', { p_conteo: id, p_estado: estado });
+  err(error);
+}
+
+export interface LogBot {
+  id: number;
+  en: string;
+  accion: string;
+  conteo_id: number | null;
+  ok: boolean;
+  detalle: string | null;
+}
+/** Últimos movimientos del bot de HioPOS (solo administrador/editor). */
+export async function leerLogBot(): Promise<LogBot[]> {
+  const { data, error } = await supabase.rpc('cruce_bot_log_ultimos');
+  err(error);
+  return (data ?? []) as LogBot[];
 }
 
 /** Corrige una cantidad ya guardada (queda la cantidad original y quién la corrigió). */
