@@ -687,7 +687,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
                 </button>
               ))}
             </div>
-            {puedeContar && (
+            {puedeContar && rol !== 'sede' && (
               <button onClick={() => setAgregando(!agregando)} className="h-9 rounded-sm border border-marca px-3 text-sm text-marca hover:bg-marca-suave">
                 + Artículo no listado
               </button>
