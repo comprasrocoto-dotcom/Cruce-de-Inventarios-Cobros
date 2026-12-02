@@ -5,7 +5,8 @@
 import React from 'react';
 import { ClipboardList } from 'lucide-react';
 import App from './App';
-import { useRol } from './components/AuthGate';
+import { usePuede } from './components/AuthGate';
+import { supabase } from './lib/supabase';
 import { Logo } from './components/Logo';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
 
@@ -29,4 +30,20 @@ const AppSede: React.FC = () => (
   </div>
 );
 
-export const Raiz: React.FC = () => (useRol() === 'sede' ? <AppSede /> : <App />);
+/** Quien puede ver el Cruce entra a la app completa; quien solo ve Inventarios, a la vista de sede. */
+export const Raiz: React.FC = () => {
+  const puede = usePuede();
+  if (puede('cruce.ver')) return <App />;
+  if (puede('inv.ver')) return <AppSede />;
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#f7f8fa] px-4">
+      <div className="w-full max-w-sm space-y-3 rounded border border-linea bg-white p-6 text-sm text-text-secondary">
+        <p className="font-bold text-text-main">Todavía no tienes módulos habilitados</p>
+        <p>Pídele al administrador que te dé permiso para ver el Cruce o los Inventarios.</p>
+        <button onClick={() => supabase.auth.signOut()} className="text-[#1976d2] underline">
+          Cerrar sesión
+        </button>
+      </div>
+    </div>
+  );
+};

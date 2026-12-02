@@ -63,7 +63,7 @@ import { UsuariosAdmin } from './components/UsuariosAdmin';
 import { Logo } from './components/Logo';
 import { ResumenConfiabilidad } from './components/ResumenConfiabilidad';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
-import { useRol } from './components/AuthGate';
+import { usePuede, useRol } from './components/AuthGate';
 import { supabase } from './lib/supabase';
 
 type Tab =
@@ -215,6 +215,7 @@ export default function App() {
   const [mostrarCargador, setMostrarCargador] = useState(false);
   // Panel de usuarios (solo administradores).
   const esAdmin = useRol() === 'admin';
+  const puede = usePuede();
   const [verUsuarios, setVerUsuarios] = useState(false);
   // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
   const [modulo, setModulo] = useState<'cruce' | 'inventarios'>('cruce');
@@ -912,7 +913,8 @@ export default function App() {
                   </button>
                 );
               })}
-            {/* Módulo de Inventarios (siempre visible) */}
+            {/* Módulo de Inventarios (según permisos) */}
+            {puede('inv.ver') && (
             <button
               onClick={() => setModulo('inventarios')}
               aria-label="Inventarios"
@@ -926,6 +928,7 @@ export default function App() {
                 Inventarios (conteo por sede)
               </span>
             </button>
+            )}
           </nav>
           {articles.length > 0 && modulo === 'cruce' && (
             <button
@@ -967,7 +970,7 @@ export default function App() {
               </button>
             )}
             {articles.length > 0 && modulo === 'cruce' && <HelpTip clave="cargar" />}
-            {articles.length > 0 && modulo === 'cruce' && (
+            {articles.length > 0 && modulo === 'cruce' && puede('cruce.subir') && (
               <button
                 onClick={() => setMostrarCargador((v) => !v)}
                 className="flex items-center gap-2 text-[13px] font-medium text-white/90 hover:text-white"
