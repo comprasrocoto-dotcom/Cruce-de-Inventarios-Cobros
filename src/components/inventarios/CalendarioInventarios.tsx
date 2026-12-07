@@ -4,8 +4,8 @@
  * "Toca hoy" y la sede lo abre subiendo el stock de HioPOS; queda ligado a la
  * programación. También muestra los inventarios hechos sin programar.
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Loader2, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Download, FileImage, FileText, Loader2, Trash2, X } from 'lucide-react';
 import { borrarProgramacion, leerCalendario, pedirAbrirRobot, programarInventario, todasLasSedes, type EventoCalendario } from '../../lib/conteos';
 import { PanelRobot } from './PanelRobot';
 import { usePuede } from '../AuthGate';
@@ -187,6 +187,54 @@ export const CalendarioInventarios: React.FC<{
     return out;
   }, [mes]);
 
+  // Descargar el mes como foto (PNG) o PDF.
+  const tarjeta = useRef<HTMLDivElement>(null);
+  const [menuDescarga, setMenuDescarga] = useState(false);
+  const [descargando, setDescargando] = useState<'foto' | 'pdf' | null>(null);
+  const descargar = async (formato: 'foto' | 'pdf') => {
+    const el = tarjeta.current;
+    if (!el) return;
+    setMenuDescarga(false);
+    setDescargando(formato);
+    setError(null);
+    try {
+      // Espera a que se pinte la etiqueta de la sede (solo aparece al descargar).
+      await new Promise((r) => setTimeout(r, 60));
+      const { toCanvas } = await import('html-to-image');
+      const canvas = await toCanvas(el, {
+        pixelRatio: 2,
+        backgroundColor: '#ffffff',
+        cacheBust: true,
+        filter: (n) => !(n instanceof HTMLElement && n.dataset.noExportar !== undefined),
+      });
+      const titulo = `Calendario de inventarios ${mes.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' })}${filtroSede ? ` - ${filtroSede}` : ''}`;
+      if (formato === 'foto') {
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `${titulo}.png`;
+        a.click();
+      } else {
+        const { jsPDF } = await import('jspdf');
+        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        const W = pdf.internal.pageSize.getWidth();
+        const H = pdf.internal.pageSize.getHeight();
+        const m = 8;
+        const escala = Math.min((W - 2 * m) / canvas.width, (H - 2 * m - 6) / canvas.height);
+        const w = canvas.width * escala;
+        const h = canvas.height * escala;
+        pdf.setFontSize(8);
+        pdf.setTextColor(120);
+        pdf.text(`Descargado el ${new Date().toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short' })}`, m, m + 2);
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', (W - w) / 2, m + 5, w, h);
+        pdf.save(`${titulo}.pdf`);
+      }
+    } catch (e) {
+      setError(`No se pudo descargar el calendario: ${(e as Error).message}`);
+    } finally {
+      setDescargando(null);
+    }
+  };
+
   const cargar = () => {
     setError(null);
     leerCalendario(celdas[0], celdas[celdas.length - 1])
@@ -238,19 +286,20 @@ export const CalendarioInventarios: React.FC<{
       )}
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
 
-      <div className="overflow-hidden rounded-lg border border-linea bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
+      <div ref={tarjeta} data-calendario-exportar className="overflow-hidden rounded-lg border border-linea bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-white" style={{ background: 'linear-gradient(120deg, #1565c0, #7b1fa2 55%, #ef6c00)' }}>
-          <button onClick={() => moverMes(-1)} aria-label="Mes anterior" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
+          <button data-no-exportar onClick={() => moverMes(-1)} aria-label="Mes anterior" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
             <ChevronLeft className="h-4 w-4" />
           </button>
           <h3 className="min-w-[170px] text-center text-[18px] font-bold">
             <span aria-hidden="true">{EMOJI_MES[mes.getMonth()]} </span>
             {cap(mes.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }))}
           </h3>
-          <button onClick={() => moverMes(1)} aria-label="Mes siguiente" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
+          <button data-no-exportar onClick={() => moverMes(1)} aria-label="Mes siguiente" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
             <ChevronRight className="h-4 w-4" />
           </button>
           <button
+            data-no-exportar
             onClick={() => {
               setMes(new Date(`${hoy.slice(0, 7)}-01T12:00:00`));
               setDia(hoy);
@@ -259,15 +308,39 @@ export const CalendarioInventarios: React.FC<{
           >
             📍 Hoy
           </button>
-          <select value={filtroSede} onChange={(e) => setFiltroSede(e.target.value)} aria-label="Sede" className="h-9 rounded-full border-0 bg-white px-3 text-sm text-text-main">
+          <select data-no-exportar value={filtroSede} onChange={(e) => setFiltroSede(e.target.value)} aria-label="Sede" className="h-9 rounded-full border-0 bg-white px-3 text-sm text-text-main">
             <option value="">Todas las sedes</option>
             {sedesFiltro.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
+          {filtroSede && descargando && <span className="rounded-full bg-white/20 px-3 py-1 text-sm font-medium">📍 {filtroSede}</span>}
           <span className="flex-1" />
+          <div className="relative" data-no-exportar>
+            <button
+              onClick={() => setMenuDescarga((v) => !v)}
+              disabled={!!descargando}
+              aria-haspopup="menu"
+              aria-expanded={menuDescarga}
+              className="flex h-9 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30 disabled:opacity-70"
+              title="Descargar el calendario de este mes"
+            >
+              {descargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              {descargando ? 'Preparando…' : 'Descargar'}
+            </button>
+            {menuDescarga && (
+              <div role="menu" className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-lg border border-linea bg-white text-sm text-text-main shadow-lg">
+                <button role="menuitem" onClick={() => descargar('foto')} className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-fondo">
+                  <FileImage className="h-4 w-4 text-[#2e7d32]" /> 📷 Foto (PNG)
+                </button>
+                <button role="menuitem" onClick={() => descargar('pdf')} className="flex w-full items-center gap-2 border-t border-linea px-3 py-2.5 text-left hover:bg-fondo">
+                  <FileText className="h-4 w-4 text-[#d32f2f]" /> 📄 PDF
+                </button>
+              </div>
+            )}
+          </div>
           {admin && !programando && (
-            <button onClick={() => setProgramando(true)} className="flex h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-[#4a148c] shadow hover:bg-white/90">
+            <button data-no-exportar onClick={() => setProgramando(true)} className="flex h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-[#4a148c] shadow hover:bg-white/90">
               <CalendarPlus className="h-4 w-4" /> Programar inventario
             </button>
           )}
