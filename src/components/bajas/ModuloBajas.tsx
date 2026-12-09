@@ -7,12 +7,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
+  Pencil,
+  X,
   ChevronDown,
   ChevronRight,
   Download,
   FileSpreadsheet,
   Loader2,
   Package,
+  PlusCircle,
   RefreshCw,
   Search,
   Settings2,
@@ -22,10 +26,12 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
+import { GestionMotivos, VistaRegistrar } from './RegistrarBaja';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
 import {
+  borrarBaja,
   extraerCatalogo,
   extraerInsumos,
   guardarCatalogo,
@@ -33,7 +39,8 @@ import {
   infoBajas,
   leerArchivoTabla,
   leerBajas,
-  sincronizarBajas,
+  ponerNumeroBaja,
+  importarAppBajas,
   type Baja,
   type InfoBajas,
   type TipoBaja,
@@ -76,7 +83,7 @@ const razonSinValor = (b: Baja) =>
   b.alerta === 'CANTIDAD' ? '⚠️ cantidad dudosa' : b.fuente_costo === 'COSTO_DUDOSO' ? '⚠️ costo dudoso' : 'sin costo';
 const ayudaSinValor = (b: Baja) =>
   b.alerta === 'CANTIDAD'
-    ? 'Cantidad de 100 o más en un artículo por unidades: casi siempre son gramos. Corrígela en la hoja de Bajas.'
+    ? 'Cantidad de 100 o más en un artículo por unidades: casi siempre son gramos. Elimínala en Detalle y regístrala de nuevo con la cantidad correcta.'
     : b.fuente_costo === 'COSTO_DUDOSO'
       ? 'El costo de HioPOS es mayor al doble del precio de venta'
       : 'Sin costo en HioPOS';
@@ -193,7 +200,7 @@ const tooltipValor = (metrica: Metrica) => (v: unknown) => (metrica === 'valor' 
 
 // ------------------------------------------------------------- módulo
 
-type Vista = 'sedes' | 'productos' | 'motivos' | 'detalle' | 'config';
+type Vista = 'registrar' | 'sedes' | 'productos' | 'motivos' | 'detalle' | 'config';
 
 export const ModuloBajas: React.FC = () => {
   const puede = usePuede();
@@ -202,7 +209,7 @@ export const ModuloBajas: React.FC = () => {
   const [sincronizando, setSincronizando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [vista, setVista] = useState<Vista>('sedes');
+  const [vista, setVista] = useState<Vista>(puede('bajas.ver') ? 'sedes' : 'registrar');
   const [metrica, setMetrica] = useState<Metrica>('valor');
 
   // Filtros
@@ -220,15 +227,16 @@ export const ModuloBajas: React.FC = () => {
     return i;
   };
 
-  const actualizar = async (silencioso = false) => {
+  /** Trae el historial de la app de Bajas anterior (solo agrega lo que falte). */
+  const importar = async (silencioso = false) => {
     setSincronizando(true);
     setError(null);
     try {
-      const n = await sincronizarBajas();
+      const n = await importarAppBajas();
       await cargar();
-      if (!silencioso) setAviso(`Listo: ${n} registros traídos de la app de Bajas.`);
+      if (!silencioso || n) setAviso(n ? `Listo: ${n} baja(s) importadas de la app de Bajas anterior.` : 'No había bajas nuevas en la app anterior.');
     } catch (e) {
-      setError(`No se pudo actualizar desde la hoja de Bajas: ${(e as Error).message}`);
+      setError(`No se pudo importar de la app de Bajas anterior: ${(e as Error).message}`);
     } finally {
       setSincronizando(false);
     }
@@ -237,9 +245,8 @@ export const ModuloBajas: React.FC = () => {
   useEffect(() => {
     cargar()
       .then((i) => {
-        // Se actualiza sola si la última lectura de la hoja tiene más de 10 minutos.
-        const vieja = !i?.ultima || Date.now() - new Date(i.ultima).getTime() > 10 * 60e3;
-        if (vieja) actualizar(true);
+        // La primera vez, el administrador trae el historial de la app anterior.
+        if (puede('bajas.actualizar') && i && !i.importadas && !i.ultima) importar(true);
       })
       .catch((e) => setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -344,13 +351,12 @@ export const ModuloBajas: React.FC = () => {
     );
   }
 
-  const pestañas: [Vista, string, React.ElementType][] = [
-    ['sedes', 'Por sede', Store],
-    ['productos', 'Productos', Package],
-    ['motivos', 'Motivos', Tags],
-    ['detalle', 'Detalle', FileSpreadsheet],
-  ];
+  const pestañas: [Vista, string, React.ElementType][] = [];
+  if (puede('bajas.registrar')) pestañas.push(['registrar', 'Registrar baja', PlusCircle]);
+  if (puede('bajas.ver'))
+    pestañas.push(['sedes', 'Por sede', Store], ['productos', 'Productos', Package], ['motivos', 'Motivos', Tags], ['detalle', 'Detalle', FileSpreadsheet]);
   if (puede('bajas.actualizar')) pestañas.push(['config', 'Configuración', Settings2]);
+  const esAnalisis = vista === 'sedes' || vista === 'productos' || vista === 'motivos' || vista === 'detalle';
 
   return (
     <div className="space-y-4">
@@ -365,19 +371,28 @@ export const ModuloBajas: React.FC = () => {
         <div className="min-w-0">
           <h2 className="text-[19px] leading-tight font-bold">Bajas</h2>
           <p className="text-[12px] text-white/85">
-            {info?.ultima
-              ? `Datos de la app de Bajas · actualizado ${new Date(info.ultima).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}`
-              : 'Aún no se han traído datos de la app de Bajas'}
+            {(bajas ?? []).length.toLocaleString('es-CO')} baja(s) registradas
+            {info?.importadas ? ` · ${info.importadas} traídas de la app anterior` : ''}
           </p>
         </div>
         <span className="flex-1" />
+        {puede('bajas.registrar') && vista !== 'registrar' && (
+          <button
+            onClick={() => setVista('registrar')}
+            className="flex h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-[#b71c1c] shadow hover:bg-white/90"
+          >
+            <PlusCircle className="h-4 w-4" /> Registrar baja
+          </button>
+        )}
         <button
-          onClick={() => actualizar(false)}
-          disabled={sincronizando}
-          className="flex h-9 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30 disabled:opacity-70"
+          onClick={() => cargar().catch((e) => setError((e as Error).message))}
+          title="Volver a cargar"
+          aria-label="Volver a cargar"
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30"
         >
-          <RefreshCw className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} /> {sincronizando ? 'Actualizando…' : 'Actualizar desde la hoja'}
+          <RefreshCw className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} />
         </button>
+        {puede('bajas.ver') && (
         <button
           onClick={descargarExcel}
           disabled={!filtradas.length}
@@ -385,6 +400,7 @@ export const ModuloBajas: React.FC = () => {
         >
           <Download className="h-4 w-4" /> Excel
         </button>
+        )}
       </div>
 
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
@@ -396,7 +412,7 @@ export const ModuloBajas: React.FC = () => {
           </button>
         </p>
       )}
-      {sinClasificar && (
+      {sinClasificar && esAnalisis && (
         <p className="flex flex-wrap items-center gap-2 rounded-sm border border-[#ffe0b2] bg-[#fff8e1] px-3 py-2 text-sm text-[#8d5300]">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Falta el listado de insumos: por ahora no se puede separar Insumos de Venta.
@@ -410,6 +426,25 @@ export const ModuloBajas: React.FC = () => {
         </p>
       )}
 
+      {/* Pestañas */}
+      <div role="tablist" className="flex flex-wrap gap-1 border-b border-linea">
+        {pestañas.map(([v, t, Icono]) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={vista === v}
+            onClick={() => setVista(v)}
+            className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium ${
+              vista === v ? 'border-[#c62828] text-[#c62828]' : 'border-transparent text-text-secondary hover:text-text-main'
+            }`}
+          >
+            <Icono className="h-4 w-4" /> {t}
+          </button>
+        ))}
+      </div>
+
+      {esAnalisis && (
+      <>
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-2 rounded border border-linea bg-white p-3">
         <Segmentado
@@ -516,38 +551,42 @@ export const ModuloBajas: React.FC = () => {
           detalle={`${pesos(tot.cobrosValor)} · ${pct(tot.cobros, tot.veces)} de los registros`}
         />
       </div>
+      </>
+      )}
 
-      {/* Pestañas */}
-      <div role="tablist" className="flex flex-wrap gap-1 border-b border-linea">
-        {pestañas.map(([v, t, Icono]) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={vista === v}
-            onClick={() => setVista(v)}
-            className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium ${
-              vista === v ? 'border-[#c62828] text-[#c62828]' : 'border-transparent text-text-secondary hover:text-text-main'
-            }`}
-          >
-            <Icono className="h-4 w-4" /> {t}
-          </button>
-        ))}
-      </div>
-
-      {!filtradas.length && vista !== 'config' ? (
+      {vista === 'registrar' && puede('bajas.registrar') && (
+        <VistaRegistrar
+          onGuardado={async (msg) => {
+            await cargar();
+            setAviso(msg);
+          }}
+        />
+      )}
+      {!esAnalisis ? null : !filtradas.length ? (
         <p className="rounded border border-linea bg-white p-6 text-center text-sm text-text-secondary">No hay bajas con estos filtros.</p>
       ) : (
         <>
           {vista === 'sedes' && <VistaSedes filas={filtradas} metrica={metrica} tipos={tiposVisibles} motivos={motivos} colorSede={colorSede} />}
           {vista === 'productos' && <VistaProductos filas={filtradas} metrica={metrica} />}
           {vista === 'motivos' && <VistaMotivos filas={filtradas} metrica={metrica} tipos={tiposVisibles} />}
-          {vista === 'detalle' && <VistaDetalle filas={filtradas} />}
+          {vista === 'detalle' && (
+            <VistaDetalle
+              filas={filtradas}
+              editable={puede('bajas.actualizar')}
+              onCambio={async (msg) => {
+                await cargar();
+                setAviso(msg);
+              }}
+            />
+          )}
         </>
       )}
       {vista === 'config' && puede('bajas.actualizar') && (
         <VistaConfig
           info={info}
           bajas={bajas ?? []}
+          importando={sincronizando}
+          onImportar={() => importar(false)}
           onCambio={async (msg) => {
             await cargar();
             setAviso(msg);
@@ -814,7 +853,7 @@ const VistaProductos: React.FC<{ filas: Baja[]; metrica: Metrica }> = ({ filas, 
                         <td colSpan={8} className="px-4 py-3">
                           <ul className="space-y-1.5 text-[12px]">
                             {g.filas.map((b) => (
-                              <li key={b.fila} className="flex flex-wrap gap-x-3">
+                              <li key={b.id} className="flex flex-wrap gap-x-3">
                                 <span className="w-20 text-text-secondary">{b.fecha}</span>
                                 <span className="w-44 font-medium">{b.sede}</span>
                                 <span className="w-36">
@@ -954,12 +993,28 @@ const VistaMotivos: React.FC<{ filas: Baja[]; metrica: Metrica; tipos: TipoBaja[
 
 // ------------------------------------------------------------- detalle
 
-const VistaDetalle: React.FC<{ filas: Baja[] }> = ({ filas }) => {
+const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg: string) => Promise<void> }> = ({ filas, editable, onCambio }) => {
   const [buscar, setBuscar] = useState('');
   const [mostrar, setMostrar] = useState(100);
+  const [editNB, setEditNB] = useState<{ reporte: string; valor: string } | null>(null);
+  const [confirmar, setConfirmar] = useState<number | null>(null);
+  const [trabajando, setTrabajando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hacer = async (fn: () => Promise<void>, msg: string) => {
+    setTrabajando(true);
+    setError(null);
+    try {
+      await fn();
+      await onCambio(msg);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setTrabajando(false);
+    }
+  };
   const q = buscar.trim().toLowerCase();
   const visibles = filas.filter(
-    (b) => !q || [b.producto, b.codigo, b.encargado, b.notas, b.sede, b.motivo].some((x) => x.toLowerCase().includes(q))
+    (b) => !q || [b.producto, b.codigo, b.encargado, b.notas, b.sede, b.motivo, b.numero_baja].some((x) => x.toLowerCase().includes(q))
   );
   return (
     <Seccion
@@ -971,8 +1026,9 @@ const VistaDetalle: React.FC<{ filas: Baja[] }> = ({ filas }) => {
         </label>
       }
     >
+      {error && <p className="mb-2 rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[980px] text-sm">
+        <table className="w-full min-w-[1080px] text-sm">
           <thead>
             <tr className="border-b border-linea text-left text-[11px] text-text-secondary uppercase">
               <th className="py-2">Fecha</th>
@@ -983,12 +1039,14 @@ const VistaDetalle: React.FC<{ filas: Baja[] }> = ({ filas }) => {
               <th className="px-2 py-2">Motivo</th>
               <th className="px-2 py-2 text-right">Valor</th>
               <th className="px-2 py-2">Encargado</th>
+              <th className="px-2 py-2">N° baja</th>
               <th className="py-2 pl-2">Notas</th>
+              {editable && <th className="py-2 pl-2" />}
             </tr>
           </thead>
           <tbody>
             {visibles.slice(0, mostrar).map((b) => (
-              <tr key={b.fila} className="border-b border-linea/70 align-top">
+              <tr key={b.id} className="border-b border-linea/70 align-top">
                 <td className="py-2 whitespace-nowrap text-text-secondary">{b.fecha}</td>
                 <td className="px-2 py-2 whitespace-nowrap">{b.sede}</td>
                 <td className="px-2 py-2">
@@ -1014,7 +1072,68 @@ const VistaDetalle: React.FC<{ filas: Baja[] }> = ({ filas }) => {
                   )}
                 </td>
                 <td className="px-2 py-2 whitespace-nowrap">{b.encargado}</td>
+                <td className="px-2 py-2 whitespace-nowrap">
+                  {editNB?.reporte === b.reporte_id ? (
+                    <form
+                      className="flex items-center gap-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        hacer(() => ponerNumeroBaja(b.reporte_id, editNB.valor), 'N° de baja guardado para todo el reporte.').then(() => setEditNB(null));
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        value={editNB.valor}
+                        onChange={(e) => setEditNB({ ...editNB, valor: e.target.value })}
+                        aria-label="N° de baja"
+                        className="h-7 w-24 rounded-sm border border-linea px-1.5 text-xs uppercase"
+                      />
+                      <button type="submit" disabled={trabajando} className="text-[#2e7d32]" aria-label="Guardar N° de baja">
+                        <Check className="h-4 w-4" />
+                      </button>
+                      <button type="button" onClick={() => setEditNB(null)} className="text-text-secondary" aria-label="Cancelar">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </form>
+                  ) : (
+                    <span className="flex items-center gap-1">
+                      {b.numero_baja || <span className="text-text-secondary/60">—</span>}
+                      {editable && (
+                        <button
+                          onClick={() => setEditNB({ reporte: b.reporte_id, valor: b.numero_baja })}
+                          title="Poner el N° de baja de HioPOS (aplica a todo el reporte)"
+                          aria-label="Editar N° de baja"
+                          className="text-text-secondary hover:text-[#1976d2]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </td>
                 <td className="max-w-[320px] py-2 pl-2 text-[12px] text-text-secondary">{b.notas}</td>
+                {editable && (
+                  <td className="py-2 pl-2 whitespace-nowrap">
+                    {confirmar === b.id ? (
+                      <span className="flex items-center gap-1 text-[11px]">
+                        <button
+                          onClick={() => hacer(() => borrarBaja(b.id), `Baja de ${b.producto} eliminada.`).then(() => setConfirmar(null))}
+                          disabled={trabajando}
+                          className="rounded-sm bg-[#d32f2f] px-2 py-1 font-medium text-white"
+                        >
+                          Eliminar
+                        </button>
+                        <button onClick={() => setConfirmar(null)} className="px-1 text-text-secondary underline">
+                          No
+                        </button>
+                      </span>
+                    ) : (
+                      <button onClick={() => setConfirmar(b.id)} title="Eliminar esta baja" aria-label="Eliminar esta baja" className="text-text-secondary hover:text-[#d32f2f]">
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -1031,7 +1150,13 @@ const VistaDetalle: React.FC<{ filas: Baja[] }> = ({ filas }) => {
 
 // ------------------------------------------------------- configuración
 
-const VistaConfig: React.FC<{ info: InfoBajas | null; bajas: Baja[]; onCambio: (msg: string) => Promise<void> }> = ({ info, bajas, onCambio }) => {
+const VistaConfig: React.FC<{
+  info: InfoBajas | null;
+  bajas: Baja[];
+  importando: boolean;
+  onImportar: () => void;
+  onCambio: (msg: string) => Promise<void>;
+}> = ({ info, bajas, importando, onImportar, onCambio }) => {
   const [previa, setPrevia] = useState<{ lista: { codigo: string; articulo: string }[]; archivo: string } | null>(null);
   const [reemplazar, setReemplazar] = useState(true);
   const [trabajando, setTrabajando] = useState<string | null>(null);
@@ -1087,6 +1212,26 @@ const VistaConfig: React.FC<{ info: InfoBajas | null; bajas: Baja[]; onCambio: (
   return (
     <div className="space-y-4">
       {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <GestionMotivos onCambio={onCambio} />
+        <Seccion titulo="📥 Historial de la app de Bajas anterior">
+          <p className="text-sm text-text-secondary">
+            Las bajas se registran ahora aquí, en <b>Registrar baja</b>. El historial de la app anterior se trae una sola vez; si alguna sede
+            siguió usando la app vieja, puedes volver a traer lo nuevo (no se duplica).
+          </p>
+          <p className="mt-2 text-sm">
+            Traídas: <b>{info?.importadas ?? 0}</b> baja(s)
+            {info?.ultima ? ` · última vez ${new Date(info.ultima).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.
+          </p>
+          <button
+            onClick={onImportar}
+            disabled={importando}
+            className="mt-3 flex items-center gap-2 rounded-sm border border-[#c62828] px-4 py-2 text-sm font-medium text-[#c62828] hover:bg-[#fff5f5] disabled:opacity-60"
+          >
+            {importando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Traer bajas de la app anterior
+          </button>
+        </Seccion>
+      </div>
       <div className="grid gap-4 xl:grid-cols-2">
         <Seccion titulo="🥕 Listado de insumos">
           <p className="text-sm text-text-secondary">
@@ -1177,10 +1322,9 @@ const VistaConfig: React.FC<{ info: InfoBajas | null; bajas: Baja[]; onCambio: (
       )}
 
       {dudosas.length > 0 && (
-        <Seccion titulo={`⚠️ Cantidades dudosas: corregir en la hoja de Bajas (${dudosas.length})`}>
+        <Seccion titulo={`⚠️ Cantidades dudosas para revisar (${dudosas.length})`}>
           <p className="mb-2 text-[12px] text-text-secondary">
-            Son bajas de artículos por <b>unidades</b> con cantidad de 100 o más; casi siempre son gramos. No suman al valor hasta que se corrijan en la hoja
-            «Reportes» (luego toca «Actualizar desde la hoja»).
+            Son bajas de artículos por <b>unidades</b> con cantidad de 100 o más; casi siempre son gramos. No suman al valor. Para corregirlas, elimínalas en Detalle y vuelve a registrarlas con la cantidad correcta.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-[13px]">
@@ -1196,7 +1340,7 @@ const VistaConfig: React.FC<{ info: InfoBajas | null; bajas: Baja[]; onCambio: (
               </thead>
               <tbody>
                 {dudosas.map((b) => (
-                  <tr key={b.fila} className="border-b border-linea/60">
+                  <tr key={b.id} className="border-b border-linea/60">
                     <td className="py-1.5 whitespace-nowrap">{b.fecha}</td>
                     <td className="px-2 py-1.5 whitespace-nowrap">{b.sede}</td>
                     <td className="px-2 py-1.5">
