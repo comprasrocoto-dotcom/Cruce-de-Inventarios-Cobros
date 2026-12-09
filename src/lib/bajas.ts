@@ -8,9 +8,6 @@ import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 
 /** Hoja de la app de Bajas (la misma que usa github.com/comprasrocoto-dotcom/Bajas). */
-const SHEET_ID = '1EFtVAYEgpmsYkL4CgpAubo-LqjRvBAKBGmr3g-tekDA';
-const urlHoja = (hoja: string) =>
-  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(hoja)}`;
 
 export type TipoBaja = 'INSUMO' | 'VENTA' | 'SIN_CLASIFICAR';
 export type FuenteCosto = 'INVENTARIO' | 'CATALOGO' | 'COSTO_DUDOSO' | 'SIN_COSTO';
@@ -136,54 +133,25 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 
 // ------------------------------------------------- sincronizar la hoja
 
-/** Trae la hoja "Reportes" de la app de Bajas y la guarda completa en Supabase. */
+/**
+ * Trae los reportes de la app de Bajas y los guarda completos en Supabase.
+ * Lo hace el servidor (función cruce-bajas-sync) leyendo el Apps Script de la
+ * app de Bajas, porque la hoja de Google no es pública.
+ */
 export async function sincronizarBajas(): Promise<number> {
-  const r = await fetch(urlHoja('Reportes'), { cache: 'no-store' });
-  if (!r.ok) throw new Error(`No se pudo leer la hoja de Bajas (${r.status}).`);
-  const filas = parsearCsv(await r.text(), ',');
-  if (filas.length < 2) throw new Error('La hoja de Bajas llegó vacía.');
-  const enc = filas[0].map(sinTildes);
-  const col = (...nombres: string[]) => enc.findIndex((h) => nombres.some((n) => h === n || h.startsWith(n)));
-  const c = {
-    fecha: col('fecha reporte'),
-    sede: col('restaurante', 'sede'),
-    encargado: col('encargado'),
-    producto: col('producto'),
-    codigo: col('codigo'),
-    unidad: col('unidad'),
-    cantidad: col('cantidad'),
-    vencimiento: col('vencimiento'),
-    motivo: col('motivo'),
-    notas: col('notas'),
-    registro: col('fecha registro'),
-    nb: col('numero de bajas', 'numero de baja'),
-    reporte: col('reporteid'),
-  };
-  if (c.producto < 0 || c.cantidad < 0 || c.sede < 0) throw new Error('La hoja de Bajas cambió de formato (faltan columnas).');
-  const v = (f: string[], i: number) => (i >= 0 ? (f[i] ?? '').trim() : '');
-  const datos = filas
-    .slice(1)
-    .map((f, i) => ({
-      fila: i + 2,
-      fecha: v(f, c.fecha),
-      sede: v(f, c.sede),
-      encargado: v(f, c.encargado),
-      producto: v(f, c.producto),
-      codigo: v(f, c.codigo),
-      unidad: v(f, c.unidad),
-      cantidad: numeroCO(v(f, c.cantidad)) ?? 0,
-      vencimiento: v(f, c.vencimiento),
-      motivo: v(f, c.motivo),
-      notas: v(f, c.notas),
-      fecha_registro: v(f, c.registro),
-      numero_baja: v(f, c.nb),
-      // ReporteID va en la columna O, que no tiene encabezado.
-      reporte_id: c.reporte >= 0 ? v(f, c.reporte) : (f[14] ?? '').trim(),
-    }))
-    .filter((d) => d.producto || d.codigo);
-  const { data, error } = await supabase.rpc('cruce_bajas_cargar', { p_filas: datos });
-  if (error) throw new Error(error.message);
-  return Number(data) || 0;
+  const { data, error } = await supabase.functions.invoke('cruce-bajas-sync', { body: {} });
+  if (error) {
+    let msg = error.message;
+    try {
+      const cuerpo = await (error as { context?: Response }).context?.json();
+      if (cuerpo?.error) msg = cuerpo.error;
+    } catch {
+      /* sin detalle */
+    }
+    throw new Error(msg);
+  }
+  if ((data as { error?: string })?.error) throw new Error((data as { error: string }).error);
+  return Number((data as { filas?: number })?.filas) || 0;
 }
 
 // ---------------------------------------------------- subir listados
