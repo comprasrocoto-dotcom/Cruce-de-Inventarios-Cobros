@@ -88,6 +88,11 @@ const ayudaSinValor = (b: Baja) =>
       ? 'El costo de HioPOS es mayor al doble del precio de venta'
       : 'Sin costo en HioPOS';
 const capitalizar = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+/** "2026-12-09" → "9 dic 2026" */
+const fechaCorta = (f: string | null) => (f ? `${Number(f.slice(8, 10))} ${NOMBRE_MES[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}` : '—');
+const sedeCorta = (s: string) =>
+  s.replace(/^ROCOTO /, 'Rocoto ').replace(/^MALANGA DISTRITO VERA$/, 'Malanga D. Vera').replace(/^MALANGA$/, 'Malanga').replace(/^PLANTA PRODUCCIÓN ROCOTO$/, 'Planta Rocoto')
+   .replace(/^Rocoto (\w)(\w*)$/, (_m, a: string, b: string) => `Rocoto ${a}${b.toLowerCase()}`);
 
 const PALETA_SEDES = ['#c62828', '#1565c0', '#2e7d32', '#6a1b9a', '#00838f', '#ef6c00', '#5d4037', '#ad1457'];
 
@@ -998,6 +1003,7 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
   const [mostrar, setMostrar] = useState(100);
   const [editNB, setEditNB] = useState<{ reporte: string; valor: string } | null>(null);
   const [confirmar, setConfirmar] = useState<number | null>(null);
+  const [abiertas, setAbiertas] = useState<Set<number>>(new Set());
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hacer = async (fn: () => Promise<void>, msg: string) => {
@@ -1028,54 +1034,58 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
     >
       {error && <p className="mb-2 rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1080px] text-sm">
+        <table className="w-full min-w-[860px] text-sm">
           <thead>
             <tr className="border-b border-linea text-left text-[11px] text-text-secondary uppercase">
-              <th className="py-2">Fecha</th>
-              <th className="px-2 py-2">Sede</th>
+              <th className="w-[130px] py-2 pr-2">Fecha · Sede</th>
               <th className="px-2 py-2">Producto</th>
-              <th className="px-2 py-2">Tipo</th>
-              <th className="px-2 py-2 text-right">Cantidad</th>
-              <th className="px-2 py-2">Motivo</th>
-              <th className="px-2 py-2 text-right">Valor</th>
-              <th className="px-2 py-2">Encargado</th>
-              <th className="px-2 py-2">N° baja</th>
-              <th className="py-2 pl-2">Notas</th>
-              {editable && <th className="py-2 pl-2" />}
+              <th className="w-[110px] px-2 py-2 text-right">Cantidad</th>
+              <th className="w-[150px] px-2 py-2">Motivo</th>
+              <th className="w-[100px] px-2 py-2 text-right">Valor</th>
+              <th className="w-[140px] px-2 py-2">Encargado</th>
+              <th className="w-[240px] py-2 pl-2">Notas</th>
+              {editable && <th className="w-8 py-2" />}
             </tr>
           </thead>
           <tbody>
             {visibles.slice(0, mostrar).map((b) => (
-              <tr key={b.id} className="border-b border-linea/70 align-top">
-                <td className="py-2 whitespace-nowrap text-text-secondary">{b.fecha}</td>
-                <td className="px-2 py-2 whitespace-nowrap">{b.sede}</td>
-                <td className="px-2 py-2">
-                  {b.producto}
-                  <span className="block text-[11px] text-text-secondary">{b.codigo}</span>
+              <tr key={b.id} className="border-b border-linea/70 align-top hover:bg-[#fafafa]">
+                <td className="py-2.5 pr-2">
+                  <span className="block font-medium whitespace-nowrap">{fechaCorta(b.fecha)}</span>
+                  <span className="block text-[11px] leading-tight text-text-secondary" title={b.sede}>
+                    {sedeCorta(b.sede)}
+                  </span>
                 </td>
-                <td className="px-2 py-2">
-                  <ChipTipo tipo={b.tipo} />
+                <td className="px-2 py-2.5">
+                  <span className="block leading-snug font-medium">{b.producto}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-text-secondary">
+                    {b.codigo || 'sin código'}
+                    <ChipTipo tipo={b.tipo} />
+                  </span>
                 </td>
-                <td className="px-2 py-2 text-right whitespace-nowrap">
-                  {cant(b.cantidad)} <span className="text-[11px] text-text-secondary">{b.unidad.toLowerCase()}</span>
+                <td className="px-2 py-2.5 text-right whitespace-nowrap">
+                  <span className={b.alerta ? 'font-bold text-[#b71c1c]' : 'font-medium'}>{cant(b.cantidad)}</span>{' '}
+                  <span className="text-[11px] text-text-secondary">{(b.unidad || '').toLowerCase()}</span>
                 </td>
-                <td className="px-2 py-2 whitespace-nowrap">
-                  {emojiMotivo(b.motivo)} {capitalizar(b.motivo)}
+                <td className="px-2 py-2.5">
+                  <span className="inline-flex items-center gap-1 leading-tight">
+                    <span aria-hidden="true">{emojiMotivo(b.motivo)}</span> {capitalizar(b.motivo)}
+                  </span>
                 </td>
-                <td className="px-2 py-2 text-right whitespace-nowrap">
+                <td className="px-2 py-2.5 text-right whitespace-nowrap">
                   {b.valor === null ? (
                     <span className={`text-[11px] ${b.alerta ? 'font-medium text-[#b71c1c]' : 'text-text-secondary'}`} title={ayudaSinValor(b)}>
                       {razonSinValor(b)}
                     </span>
                   ) : (
-                    pesos(b.valor)
+                    <span className="font-medium">{pesos(b.valor)}</span>
                   )}
                 </td>
-                <td className="px-2 py-2 whitespace-nowrap">{b.encargado}</td>
-                <td className="px-2 py-2 whitespace-nowrap">
+                <td className="px-2 py-2.5">
+                  <span className="block leading-tight">{b.encargado || '—'}</span>
                   {editNB?.reporte === b.reporte_id ? (
                     <form
-                      className="flex items-center gap-1"
+                      className="mt-1 flex items-center gap-1"
                       onSubmit={(e) => {
                         e.preventDefault();
                         hacer(() => ponerNumeroBaja(b.reporte_id, editNB.valor), 'N° de baja guardado para todo el reporte.').then(() => setEditNB(null));
@@ -1086,7 +1096,7 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
                         value={editNB.valor}
                         onChange={(e) => setEditNB({ ...editNB, valor: e.target.value })}
                         aria-label="N° de baja"
-                        className="h-7 w-24 rounded-sm border border-linea px-1.5 text-xs uppercase"
+                        className="h-7 w-20 rounded-sm border border-linea px-1.5 text-xs uppercase"
                       />
                       <button type="submit" disabled={trabajando} className="text-[#2e7d32]" aria-label="Guardar N° de baja">
                         <Check className="h-4 w-4" />
@@ -1096,34 +1106,59 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
                       </button>
                     </form>
                   ) : (
-                    <span className="flex items-center gap-1">
-                      {b.numero_baja || <span className="text-text-secondary/60">—</span>}
+                    <span className="mt-0.5 flex items-center gap-1 text-[11px] text-text-secondary">
+                      {b.numero_baja ? <span className="rounded bg-[#e3f2fd] px-1.5 py-0.5 font-medium text-[#0d47a1]">{b.numero_baja}</span> : 'Sin N° de baja'}
                       {editable && (
                         <button
                           onClick={() => setEditNB({ reporte: b.reporte_id, valor: b.numero_baja })}
                           title="Poner el N° de baja de HioPOS (aplica a todo el reporte)"
                           aria-label="Editar N° de baja"
-                          className="text-text-secondary hover:text-[#1976d2]"
+                          className="hover:text-[#1976d2]"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-3 w-3" />
                         </button>
                       )}
                     </span>
                   )}
                 </td>
-                <td className="max-w-[320px] py-2 pl-2 text-[12px] text-text-secondary">{b.notas}</td>
+                <td className="py-2.5 pl-2 text-[12px] text-text-secondary">
+                  {b.notas ? (
+                    <>
+                      <span className={abiertas.has(b.id) ? '' : 'line-clamp-2'} title={b.notas}>
+                        {b.notas}
+                      </span>
+                      {b.notas.length > 70 && (
+                        <button
+                          onClick={() =>
+                            setAbiertas((s) => {
+                              const n = new Set(s);
+                              if (n.has(b.id)) n.delete(b.id);
+                              else n.add(b.id);
+                              return n;
+                            })
+                          }
+                          className="mt-0.5 block text-[11px] text-[#1976d2] hover:underline"
+                        >
+                          {abiertas.has(b.id) ? 'Ver menos' : 'Ver más'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-text-secondary/50">—</span>
+                  )}
+                </td>
                 {editable && (
-                  <td className="py-2 pl-2 whitespace-nowrap">
+                  <td className="py-2.5 text-right">
                     {confirmar === b.id ? (
-                      <span className="flex items-center gap-1 text-[11px]">
+                      <span className="flex flex-col items-end gap-1 text-[11px]">
                         <button
                           onClick={() => hacer(() => borrarBaja(b.id), `Baja de ${b.producto} eliminada.`).then(() => setConfirmar(null))}
                           disabled={trabajando}
-                          className="rounded-sm bg-[#d32f2f] px-2 py-1 font-medium text-white"
+                          className="rounded-sm bg-[#d32f2f] px-2 py-1 font-medium whitespace-nowrap text-white"
                         >
                           Eliminar
                         </button>
-                        <button onClick={() => setConfirmar(null)} className="px-1 text-text-secondary underline">
+                        <button onClick={() => setConfirmar(null)} className="text-text-secondary underline">
                           No
                         </button>
                       </span>
