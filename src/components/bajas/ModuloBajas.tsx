@@ -32,6 +32,7 @@ import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
 import {
   borrarBaja,
+  descargarCsvPosBajas,
   extraerCatalogo,
   extraerInsumos,
   guardarCatalogo,
@@ -310,6 +311,21 @@ export const ModuloBajas: React.FC = () => {
     };
   }, [filtradas]);
 
+  const descargarCsvPos = async () => {
+    setError(null);
+    try {
+      const r = await descargarCsvPosBajas(filtradas, `Bajas POS ${sede} ${fDesde || 'inicio'} a ${fHasta || hoyBogota()}`);
+      setAviso(
+        `CSV para el POS descargado: ${r.filas} baja(s) de ${sede}.` +
+          (r.omitidas ? ` ${r.omitidas} con cantidad dudosa o sin código no se incluyeron.` : '')
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  // Excel completo (se conserva por si se necesita más adelante)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const descargarExcel = () => {
     const filas = filtradas.map((b) => ({
       Fecha: b.fecha ?? '',
@@ -399,11 +415,16 @@ export const ModuloBajas: React.FC = () => {
         </button>
         {puede('bajas.ver') && (
         <button
-          onClick={descargarExcel}
-          disabled={!filtradas.length}
+          onClick={descargarCsvPos}
+          disabled={!filtradas.length || !sede}
+          title={
+            !sede
+              ? 'Elige una sede en los filtros: el archivo del POS es por sede'
+              : 'Insumos con código de barras y productos de venta con referencia; formato código;cantidad'
+          }
           className="flex h-9 items-center gap-2 rounded-full bg-white px-4 text-sm font-bold text-[#b71c1c] shadow hover:bg-white/90 disabled:opacity-60"
         >
-          <Download className="h-4 w-4" /> Excel
+          <Download className="h-4 w-4" /> CSV para POS
         </button>
         )}
       </div>
