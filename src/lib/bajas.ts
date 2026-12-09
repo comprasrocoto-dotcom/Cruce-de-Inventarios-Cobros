@@ -184,8 +184,8 @@ export async function guardarMotivo(nombre: string, activo = true, anterior?: st
   lanzar(error);
 }
 
-export async function buscarProductosBaja(q: string, sede: string): Promise<ProductoBaja[]> {
-  const { data, error } = await supabase.rpc('cruce_bajas_productos', { p_q: q, p_sede: sede || null });
+export async function buscarProductosBaja(q: string, sede: string, tipo: 'INSUMO' | 'VENTA'): Promise<ProductoBaja[]> {
+  const { data, error } = await supabase.rpc('cruce_bajas_productos', { p_q: q, p_sede: sede || null, p_tipo: tipo });
   lanzar(error);
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
     codigo: String(r.codigo ?? ''),
@@ -197,8 +197,8 @@ export async function buscarProductosBaja(q: string, sede: string): Promise<Prod
 }
 
 /** Guarda un reporte (varios productos) y devuelve su número de reporte. */
-export async function registrarBajas(sede: string, fecha: string, encargado: string, lineas: LineaBaja[]): Promise<string> {
-  const { data, error } = await supabase.rpc('cruce_bajas_registrar', { p_sede: sede, p_fecha: fecha, p_encargado: encargado, p_items: lineas });
+export async function registrarBajas(sede: string, fecha: string, encargado: string, lineas: LineaBaja[], tipo: 'INSUMO' | 'VENTA'): Promise<string> {
+  const { data, error } = await supabase.rpc('cruce_bajas_registrar', { p_sede: sede, p_fecha: fecha, p_encargado: encargado, p_items: lineas, p_tipo: tipo });
   lanzar(error);
   return String(data);
 }
@@ -272,10 +272,10 @@ function encabezados(filas: string[][], patron: RegExp) {
  * Listado de insumos: en cada hoja busca la columna de código (Referencia,
  * Cód. Barras o Código) y la de artículo. Si el archivo trae varias hojas, las une.
  */
-export function extraerInsumos(hojas: string[][][]): { codigo: string; articulo: string }[] {
+export function extraerInsumos(hojas: string[][][]): { codigo: string; articulo: string; unidad: string }[] {
   const patronCodigo = /^(referencia|cod\.? ?barras|codigo|cod\.?)$/;
   const vistos = new Set<string>();
-  const out: { codigo: string; articulo: string }[] = [];
+  const out: { codigo: string; articulo: string; unidad: string }[] = [];
   for (const filas of hojas) {
     const h = encabezados(filas, patronCodigo);
     if (h < 0) continue;
@@ -283,18 +283,19 @@ export function extraerInsumos(hojas: string[][][]): { codigo: string; articulo:
     // Preferimos "Referencia"; si no, "Cód. Barras"; si no, "Código".
     const ic = ['referencia', 'cod. barras', 'cod barras', 'codigo', 'cod.', 'cod'].map((n) => enc.indexOf(n)).find((i) => i >= 0)!;
     const ia = enc.findIndex((x) => /^(articulo|nombre|producto|descripcion)$/.test(x));
+    const iu = enc.findIndex((x) => /^(subarticulo|unidad|unidad medida|unidad de medida)$/.test(x));
     for (const f of filas.slice(h + 1)) {
       const codigo = (f[ic] ?? '').trim().toUpperCase();
       if (!codigo || vistos.has(codigo)) continue;
       vistos.add(codigo);
-      out.push({ codigo, articulo: ia >= 0 ? (f[ia] ?? '').trim() : '' });
+      out.push({ codigo, articulo: ia >= 0 ? (f[ia] ?? '').trim() : '', unidad: iu >= 0 ? (f[iu] ?? '').trim().toUpperCase() : '' });
     }
   }
   if (!out.length) throw new Error('No encontré la columna de código (Referencia, Cód. Barras o Código).');
   return out;
 }
 
-export async function guardarInsumos(lista: { codigo: string; articulo: string }[], reemplazar: boolean): Promise<number> {
+export async function guardarInsumos(lista: { codigo: string; articulo: string; unidad?: string }[], reemplazar: boolean): Promise<number> {
   const { data, error } = await supabase.rpc('cruce_bajas_insumos_cargar', { p_filas: lista, p_reemplazar: reemplazar });
   if (error) throw new Error(error.message);
   return Number(data) || 0;
