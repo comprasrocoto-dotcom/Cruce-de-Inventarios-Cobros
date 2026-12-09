@@ -1,19 +1,21 @@
 /**
- * Módulo de Bajas: lee los reportes de la app de Bajas (Google Sheet, hoja
- * "Reportes"), los guarda en Supabase y los devuelve valorizados y
- * clasificados en Insumo / Venta según el listado de insumos que sube el
- * administrador.
+ * Módulo de Bajas: las bajas se registran aquí (base propia en Supabase, con
+ * las sedes del Cruce y motivos administrables) y se devuelven valorizadas y
+ * clasificadas en Insumo / Venta según el listado de insumos.
+ * El historial de la app de Bajas anterior se puede importar una vez.
  */
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 
-/** Hoja de la app de Bajas (la misma que usa github.com/comprasrocoto-dotcom/Bajas). */
 
 export type TipoBaja = 'INSUMO' | 'VENTA' | 'SIN_CLASIFICAR';
 export type FuenteCosto = 'INVENTARIO' | 'CATALOGO' | 'COSTO_DUDOSO' | 'SIN_COSTO';
 
 export interface Baja {
-  fila: number;
+  id: number;
+  reporte_id: string;
+  origen: string;
+  creado_por: string;
   fecha: string | null;
   sede: string;
   encargado: string;
@@ -41,6 +43,8 @@ export interface InfoBajas {
   filas: number | null;
   insumos: number;
   catalogo: number;
+  total: number;
+  importadas: number;
 }
 
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -52,7 +56,10 @@ export async function leerBajas(): Promise<Baja[]> {
     const cantidad = Number(r.cantidad) || 0;
     const costo = num(r.costo_unitario);
     return {
-      fila: Number(r.fila),
+      id: Number(r.id),
+      reporte_id: String(r.reporte_id ?? ''),
+      origen: String(r.origen ?? ''),
+      creado_por: String(r.creado_por ?? ''),
       fecha: (r.fecha as string) ?? null,
       sede: String(r.sede ?? ''),
       encargado: String(r.encargado ?? ''),
@@ -99,7 +106,7 @@ export function parsearCsv(texto: string, sep?: string): string[][] {
           i++;
         } else q = false;
       } else campo += c;
-    } else if (c === '"') q = true;
+    } else if (c === '"' && campo === '') q = true; // comilla solo abre al inicio del campo
     else if (c === s) {
       fila.push(campo);
       campo = '';
@@ -131,14 +138,90 @@ export function numeroCO(v: unknown): number | null {
 
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-// ------------------------------------------------- sincronizar la hoja
+// ------------------------------------------------------ registrar
+
+export interface ProductoBaja {
+  codigo: string;
+  nombre: string;
+  unidad: string;
+  familia: string;
+  costo: number | null;
+}
+export interface MotivoBaja {
+  nombre: string;
+  activo: boolean;
+  usos: number;
+}
+export interface LineaBaja {
+  producto: string;
+  codigo: string;
+  unidad: string;
+  cantidad: number;
+  motivo: string;
+  notas: string;
+}
+
+const lanzar = (error: { message: string } | null) => {
+  if (error) throw new Error(error.message);
+};
+
+/** Sedes del Cruce donde el usuario puede registrar bajas. */
+export async function sedesParaBajas(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('cruce_bajas_mis_sedes');
+  lanzar(error);
+  return ((data ?? []) as { sede: string }[]).map((x) => x.sede);
+}
+
+export async function leerMotivos(): Promise<MotivoBaja[]> {
+  const { data, error } = await supabase.rpc('cruce_bajas_motivos_lista');
+  lanzar(error);
+  return ((data ?? []) as MotivoBaja[]).map((m) => ({ ...m, usos: Number(m.usos) || 0 }));
+}
+
+/** Crea un motivo, lo activa/desactiva o lo renombra (si viene `anterior`). */
+export async function guardarMotivo(nombre: string, activo = true, anterior?: string) {
+  const { error } = await supabase.rpc('cruce_bajas_motivo_guardar', { p_nombre: nombre, p_activo: activo, p_anterior: anterior ?? null });
+  lanzar(error);
+}
+
+export async function buscarProductosBaja(q: string, sede: string): Promise<ProductoBaja[]> {
+  const { data, error } = await supabase.rpc('cruce_bajas_productos', { p_q: q, p_sede: sede || null });
+  lanzar(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    codigo: String(r.codigo ?? ''),
+    nombre: String(r.nombre ?? ''),
+    unidad: String(r.unidad ?? ''),
+    familia: String(r.familia ?? ''),
+    costo: num(r.costo),
+  }));
+}
+
+/** Guarda un reporte (varios productos) y devuelve su número de reporte. */
+export async function registrarBajas(sede: string, fecha: string, encargado: string, lineas: LineaBaja[]): Promise<string> {
+  const { data, error } = await supabase.rpc('cruce_bajas_registrar', { p_sede: sede, p_fecha: fecha, p_encargado: encargado, p_items: lineas });
+  lanzar(error);
+  return String(data);
+}
+
+export async function borrarBaja(id: number) {
+  const { error } = await supabase.rpc('cruce_bajas_borrar', { p_id: id });
+  lanzar(error);
+}
+
+/** N° de baja (documento de HioPOS) para todo un reporte. */
+export async function ponerNumeroBaja(reporte: string, numero: string) {
+  const { error } = await supabase.rpc('cruce_bajas_numero', { p_reporte: reporte, p_numero: numero });
+  lanzar(error);
+}
+
+// ------------------------------------- importar la app de Bajas anterior
 
 /**
- * Trae los reportes de la app de Bajas y los guarda completos en Supabase.
- * Lo hace el servidor (función cruce-bajas-sync) leyendo el Apps Script de la
- * app de Bajas, porque la hoja de Google no es pública.
+ * Importa el historial de la app de Bajas anterior (solo agrega lo que no
+ * esté). Lo hace el servidor (función cruce-bajas-sync) leyendo el Apps Script
+ * de esa app, porque la hoja de Google no es pública.
  */
-export async function sincronizarBajas(): Promise<number> {
+export async function importarAppBajas(): Promise<number> {
   const { data, error } = await supabase.functions.invoke('cruce-bajas-sync', { body: {} });
   if (error) {
     let msg = error.message;
@@ -224,9 +307,9 @@ export function extraerCatalogo(hojas: string[][][]) {
   if (h < 0) throw new Error('No encontré la columna "Referencia" del catálogo de HioPOS.');
   const enc = filas[h].map(sinTildes);
   const i = (n: string) => enc.indexOf(n);
-  const [ic, inom, ifam, igr, ipre, icos] = [i('referencia'), i('nombre'), i('familia'), i('grupo almacen'), i('precio'), i('coste')];
+  const [ic, inom, ifam, igr, ipre, icos, iuni] = [i('referencia'), i('nombre'), i('familia'), i('grupo almacen'), i('precio'), i('coste'), i('subarticulo')];
   if (icos < 0) throw new Error('El archivo no trae la columna "Coste".');
-  const mapa = new Map<string, { codigo: string; nombre: string; familia: string; grupo: string; precio: number | null; coste: number | null }>();
+  const mapa = new Map<string, { codigo: string; nombre: string; familia: string; grupo: string; precio: number | null; coste: number | null; unidad: string }>();
   for (const f of filas.slice(h + 1)) {
     const codigo = (f[ic] ?? '').trim().toUpperCase();
     if (!codigo) continue;
@@ -237,6 +320,7 @@ export function extraerCatalogo(hojas: string[][][]) {
       grupo: igr >= 0 ? (f[igr] ?? '').trim() : '',
       precio: ipre >= 0 ? numeroCO(f[ipre]) : null,
       coste: numeroCO(f[icos]),
+      unidad: iuni >= 0 ? (f[iuni] ?? '').trim().toUpperCase() : '',
     };
     const prev = mapa.get(codigo);
     // Si el código viene en dos archivos, queda el que tiene precio de venta.
