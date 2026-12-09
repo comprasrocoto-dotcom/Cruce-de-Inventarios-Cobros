@@ -37,16 +37,17 @@ export const PERMISOS: { clave: string; grupo: string; texto: string; ayuda: str
   { clave: 'inv.base', grupo: 'Inventarios', texto: 'Base y cíclicos', ayuda: 'Editar la base de artículos, áreas y cíclicos.' },
   { clave: 'inv.pesos', grupo: 'Inventarios', texto: 'Editar pesos de botellas', ayuda: 'Cambiar los pesos de la calculadora de licor.' },
   { clave: 'inv.eliminar', grupo: 'Inventarios', texto: 'Eliminar inventarios', ayuda: 'Borrar un inventario completo (no se puede deshacer).' },
-  { clave: 'bajas.ver', grupo: 'Bajas', texto: 'Ver Bajas', ayuda: 'Estadísticas de bajas por sede, producto y motivo (y actualizarlas desde la hoja).' },
-  { clave: 'bajas.actualizar', grupo: 'Bajas', texto: 'Cargar listados de Bajas', ayuda: 'Subir el listado de insumos y el catálogo de precios y costos.' },
+  { clave: 'bajas.registrar', grupo: 'Bajas', texto: 'Registrar bajas', ayuda: 'Reportar bajas de productos en sus sedes.' },
+  { clave: 'bajas.ver', grupo: 'Bajas', texto: 'Ver estadísticas de Bajas', ayuda: 'Análisis por sede, producto y motivo, y el detalle de registros.' },
+  { clave: 'bajas.actualizar', grupo: 'Bajas', texto: 'Administrar Bajas', ayuda: 'Motivos, listado de insumos, catálogo, N° de baja y eliminar registros.' },
 ];
 
 /** Lo que trae cada rol si el administrador no lo cambia (igual que en la base de datos). */
 export function permisoDelRol(rol: string, clave: string): boolean {
   if (rol === 'admin') return true;
-  if (['inv.ver', 'inv.reporte', 'inv.calendario', 'inv.descargar'].includes(clave)) return ['editor', 'lector', 'sede'].includes(rol);
-  if (clave === 'cruce.ver' || clave === 'bajas.ver') return ['editor', 'lector'].includes(rol);
-  if (clave === 'inv.contar') return ['editor', 'sede'].includes(rol);
+  if (['inv.ver', 'inv.reporte', 'inv.calendario', 'inv.descargar', 'bajas.ver'].includes(clave)) return ['editor', 'lector', 'sede'].includes(rol);
+  if (clave === 'cruce.ver') return ['editor', 'lector'].includes(rol);
+  if (clave === 'inv.contar' || clave === 'bajas.registrar') return ['editor', 'sede'].includes(rol);
   if (['cruce.subir', 'inv.programar', 'inv.robot', 'inv.base', 'inv.pesos', 'bajas.actualizar'].includes(clave)) return rol === 'editor';
   return false;
 }
