@@ -214,6 +214,41 @@ export async function ponerNumeroBaja(reporte: string, numero: string) {
   lanzar(error);
 }
 
+// ------------------------------------------------- CSV para el POS
+
+/**
+ * Archivo para descargar las bajas en HioPOS: una fila por baja, sin
+ * encabezado, «código;cantidad» (igual que la app de Bajas anterior).
+ *  - Insumo → código de barras de HioPOS (si no tiene uno distinto, su referencia).
+ *  - Producto de venta → referencia.
+ * Las bajas con cantidad dudosa se dejan por fuera.
+ */
+export async function descargarCsvPosBajas(bajas: Baja[], nombreArchivo: string): Promise<{ filas: number; omitidas: number }> {
+  const validas = bajas.filter((b) => b.codigo && b.cantidad > 0 && b.alerta !== 'CANTIDAD');
+  const insumos = [...new Set(validas.filter((b) => b.tipo !== 'VENTA').map((b) => b.codigo.toUpperCase()))];
+  const barras = new Map<string, string>();
+  for (let k = 0; k < insumos.length; k += 300) {
+    const { data, error } = await supabase.from('cruce_pos_barras').select('codigo, barras').in('codigo', insumos.slice(k, k + 300));
+    if (error) throw new Error(error.message);
+    for (const b of (data ?? []) as { codigo: string; barras: string }[]) barras.set(b.codigo, b.barras);
+  }
+  const n = (x: number) => String(Math.round(x * 1000) / 1000);
+  const lineas = validas.map((b) => {
+    const cod = b.codigo.toUpperCase();
+    return `${b.tipo === 'VENTA' ? cod : barras.get(cod) || cod};${n(b.cantidad)}`;
+  });
+  if (!lineas.length) throw new Error('No hay bajas para descargar con estos filtros.');
+  const url = URL.createObjectURL(new Blob([lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${nombreArchivo.replace(/[\\/:*?"<>|]+/g, ' ').trim()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return { filas: lineas.length, omitidas: bajas.length - validas.length };
+}
+
 // ------------------------------------- importar la app de Bajas anterior
 
 /**
