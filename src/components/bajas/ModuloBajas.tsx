@@ -246,7 +246,7 @@ export const ModuloBajas: React.FC = () => {
     cargar()
       .then((i) => {
         // La primera vez, el administrador trae el historial de la app anterior.
-        if (puede('bajas.actualizar') && i && !i.importadas && !i.ultima) importar(true);
+        if (puede('bajas.actualizar') && i && !i.importadas) importar(true);
       })
       .catch((e) => setError((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1157,7 +1157,7 @@ const VistaConfig: React.FC<{
   onImportar: () => void;
   onCambio: (msg: string) => Promise<void>;
 }> = ({ info, bajas, importando, onImportar, onCambio }) => {
-  const [previa, setPrevia] = useState<{ lista: { codigo: string; articulo: string }[]; archivo: string } | null>(null);
+  const [previa, setPrevia] = useState<{ lista: { codigo: string; articulo: string; unidad: string }[]; archivo: string } | null>(null);
   const [reemplazar, setReemplazar] = useState(true);
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

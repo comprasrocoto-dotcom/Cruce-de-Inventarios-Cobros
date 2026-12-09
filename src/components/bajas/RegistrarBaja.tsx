@@ -59,6 +59,8 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
   const [fecha, setFecha] = useState(hoyBogota());
   const [encargado, setEncargado] = useState(recordar.leer('bajas.encargado'));
   const [lineas, setLineas] = useState<Linea[]>([]);
+  // Tipo del reporte: se elige siempre antes de buscar productos.
+  const [tipo, setTipo] = useState<'' | 'INSUMO' | 'VENTA'>('');
   const [buscar, setBuscar] = useState('');
   const [resultados, setResultados] = useState<ProductoBaja[] | null>(null);
   const [buscando, setBuscando] = useState(false);
@@ -80,19 +82,19 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
   // Búsqueda de productos (espera a que la persona deje de escribir)
   useEffect(() => {
     const q = buscar.trim();
-    if (q.length < 2) {
+    if (q.length < 2 || !tipo) {
       setResultados(null);
       return;
     }
     setBuscando(true);
     const t = setTimeout(() => {
-      buscarProductosBaja(q, sede)
-        .then(setResultados)
+      buscarProductosBaja(q, sede, tipo)
+        .then((r) => setResultados([...r].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))))
         .catch((e) => setError((e as Error).message))
         .finally(() => setBuscando(false));
     }, 300);
     return () => clearTimeout(t);
-  }, [buscar, sede]);
+  }, [buscar, sede, tipo]);
 
   const agregar = (p: { nombre: string; codigo: string; unidad: string }) => {
     setLineas((ls) => [...ls, { clave: contador.current++, producto: p.nombre, codigo: p.codigo, unidad: p.unidad, cantidad: '', motivo: '', notas: '' }]);
@@ -105,6 +107,7 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
 
   const problemas: string[] = [];
   if (!sede) problemas.push('Elige la sede.');
+  if (!tipo) problemas.push('Elige si es Insumo o Producto de venta.');
   if (!encargado.trim()) problemas.push('Escribe el nombre del encargado.');
   if (!lineas.length) problemas.push('Agrega al menos un producto.');
   lineas.forEach((l) => {
@@ -122,12 +125,14 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
         sede,
         fecha,
         encargado.trim(),
-        lineas.map((l) => ({ producto: l.producto, codigo: l.codigo, unidad: l.unidad, cantidad: cantidadNum(l.cantidad), motivo: l.motivo, notas: l.notas.trim() }))
+        lineas.map((l) => ({ producto: l.producto, codigo: l.codigo, unidad: l.unidad, cantidad: cantidadNum(l.cantidad), motivo: l.motivo, notas: l.notas.trim() })),
+        tipo as 'INSUMO' | 'VENTA'
       );
       recordar.guardar('bajas.sede', sede);
       recordar.guardar('bajas.encargado', encargado.trim());
       setListo({ reporte, n: lineas.length, sede });
       setLineas([]);
+      setTipo(''); // la próxima baja vuelve a pedir el tipo
       await onGuardado(`Baja registrada en ${sede}: ${lineas.length} producto(s).`);
     } catch (e) {
       setError((e as Error).message);
@@ -193,17 +198,73 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
           </label>
         </div>
 
+        {/* Tipo: obligatorio antes de buscar */}
+        <div className="border-t border-linea p-4">
+          <p className="mb-2 text-[12px] font-medium text-text-secondary">
+            ¿Qué vas a dar de baja? <span className="text-[#c62828]">*</span>
+          </p>
+          <div role="radiogroup" aria-label="Tipo de baja" className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ['INSUMO', '🥕', 'Insumo', 'Materia prima, sub-recetas, abarrotes, licores por onza…', '#00897b', '#e0f2f1'],
+                ['VENTA', '🍽️', 'Producto de venta', 'Platos, bebidas y cócteles de la carta.', '#ef6c00', '#fff3e0'],
+              ] as const
+            ).map(([v, emoji, texto, ayuda, color, fondo]) => {
+              const activo = tipo === v;
+              const bloqueado = lineas.length > 0 && !activo;
+              return (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={activo}
+                  disabled={bloqueado}
+                  onClick={() => {
+                    setTipo(v);
+                    setResultados(null);
+                    setListo(null);
+                  }}
+                  title={bloqueado ? 'Quita los productos agregados para cambiar el tipo' : undefined}
+                  className="flex items-start gap-3 rounded-lg border-2 p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ borderColor: activo ? color : '#e0e0e0', background: activo ? fondo : 'white' }}
+                >
+                  <span className="text-[26px] leading-none" aria-hidden="true">
+                    {emoji}
+                  </span>
+                  <span>
+                    <span className="block text-[15px] font-bold" style={{ color: activo ? color : undefined }}>
+                      {texto}
+                    </span>
+                    <span className="block text-[12px] text-text-secondary">{ayuda}</span>
+                  </span>
+                  {activo && <Check className="ml-auto h-5 w-5 shrink-0" style={{ color }} />}
+                </button>
+              );
+            })}
+          </div>
+          {lineas.length > 0 && <p className="mt-1.5 text-[11px] text-text-secondary">Para cambiar el tipo, quita primero los productos agregados.</p>}
+        </div>
+
         {/* Buscar producto */}
         <div className="border-t border-linea p-4">
           <label className="relative block">
-            <span className="mb-1 block text-[12px] font-medium text-text-secondary">Agregar producto</span>
+            <span className="mb-1 block text-[12px] font-medium text-text-secondary">
+              Agregar {tipo === 'VENTA' ? 'producto de venta' : tipo === 'INSUMO' ? 'insumo' : 'producto'}
+            </span>
             <span className="flex items-center gap-2 rounded-sm border-2 border-[#c62828]/40 bg-white px-3 focus-within:border-[#c62828]">
               <Search className="h-4 w-4 shrink-0 text-text-secondary" />
               <input
                 value={buscar}
                 onChange={(e) => setBuscar(e.target.value)}
-                disabled={!sede}
-                placeholder={sede ? 'Escribe el nombre o el código (ej. solomito, PRO015)…' : 'Primero elige la sede'}
+                disabled={!sede || !tipo}
+                placeholder={
+                  !sede
+                    ? 'Primero elige la sede'
+                    : !tipo
+                      ? 'Primero elige si es Insumo o Producto de venta'
+                      : tipo === 'INSUMO'
+                        ? 'Busca el insumo por nombre o código (ej. solomito, PRO015)…'
+                        : 'Busca el plato o bebida por nombre o código (ej. ceviche, ARR015)…'
+                }
                 className="h-10 w-full text-sm outline-none disabled:bg-white"
               />
               {buscando && <Loader2 className="h-4 w-4 animate-spin text-text-secondary" />}
@@ -225,10 +286,14 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
                   </button>
                 </li>
               ))}
-              {!resultados.length && <li className="px-3 py-2 text-sm text-text-secondary">No encontré productos con «{buscar.trim()}».</li>}
+              {!resultados.length && (
+                <li className="px-3 py-2 text-sm text-text-secondary">
+                  No encontré {tipo === 'INSUMO' ? 'insumos' : 'productos de venta'} con «{buscar.trim()}». Revisa que el tipo sea el correcto.
+                </li>
+              )}
               <li className="border-t border-linea">
                 <button
-                  onClick={() => agregar({ nombre: buscar.trim().toUpperCase(), codigo: '', unidad: 'UNIDADES' })}
+                  onClick={() => agregar({ nombre: buscar.trim().toUpperCase(), codigo: '', unidad: tipo === 'VENTA' ? 'UNIDADES' : '' })}
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[#1976d2] hover:bg-fondo"
                 >
                   <Plus className="h-4 w-4" /> Agregar «{buscar.trim().toUpperCase()}» sin código (no tendrá costo)
