@@ -139,7 +139,7 @@ const EditarPermisos: React.FC<{
       <div className="grid gap-3 md:grid-cols-2">
         {grupos.map((g) => (
           <div key={g} className="rounded border border-linea bg-white p-3">
-            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-tinta-2">{g === 'Inventarios' ? '📋 ' : '📊 '}{g}</p>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-tinta-2">{g === 'Inventarios' ? '📋 ' : g === 'Bajas' ? '🗑️ ' : '📊 '}{g}</p>
             <ul className="space-y-2">
               {PERMISOS.filter((x) => x.grupo === g).map((x) => {
                 const on = rol === 'admin' ? true : valor(x.clave);
