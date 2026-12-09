@@ -288,17 +288,9 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
               ))}
               {!resultados.length && (
                 <li className="px-3 py-2 text-sm text-text-secondary">
-                  No encontré {tipo === 'INSUMO' ? 'insumos' : 'productos de venta'} con «{buscar.trim()}». Revisa que el tipo sea el correcto.
+                  No encontré {tipo === 'INSUMO' ? 'insumos' : 'productos de venta'} con «{buscar.trim()}». Revisa que el tipo sea el correcto o pide que lo agreguen al catálogo.
                 </li>
               )}
-              <li className="border-t border-linea">
-                <button
-                  onClick={() => agregar({ nombre: buscar.trim().toUpperCase(), codigo: '', unidad: tipo === 'VENTA' ? 'UNIDADES' : '' })}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[#1976d2] hover:bg-fondo"
-                >
-                  <Plus className="h-4 w-4" /> Agregar «{buscar.trim().toUpperCase()}» sin código (no tendrá costo)
-                </button>
-              </li>
             </ul>
           )}
         </div>
