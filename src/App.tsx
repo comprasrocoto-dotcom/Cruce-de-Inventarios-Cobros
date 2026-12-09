@@ -53,6 +53,7 @@ import {
   Loader2,
   Users,
   ClipboardList,
+  Trash2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { HistoricalTraceability } from './components/HistoricalTraceability';
@@ -63,6 +64,7 @@ import { UsuariosAdmin } from './components/UsuariosAdmin';
 import { Logo } from './components/Logo';
 import { ResumenConfiabilidad } from './components/ResumenConfiabilidad';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
+import { ModuloBajas } from './components/bajas/ModuloBajas';
 import { usePuede, useRol } from './components/AuthGate';
 import { supabase } from './lib/supabase';
 
@@ -218,7 +220,7 @@ export default function App() {
   const puede = usePuede();
   const [verUsuarios, setVerUsuarios] = useState(false);
   // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
-  const [modulo, setModulo] = useState<'cruce' | 'inventarios'>('cruce');
+  const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas'>('cruce');
   const [filters, setFilters] = useState<GlobalFilters>({
     sedes: [],
     ccs: [],
@@ -929,6 +931,22 @@ export default function App() {
               </span>
             </button>
             )}
+            {/* Módulo de Bajas (según permisos) */}
+            {puede('bajas.ver') && (
+            <button
+              onClick={() => setModulo('bajas')}
+              aria-label="Bajas"
+              aria-current={modulo === 'bajas' ? 'page' : undefined}
+              className={`group relative mt-2 flex h-10 w-10 items-center justify-center rounded-sm transition-colors ${
+                modulo === 'bajas' ? 'bg-[#c62828] text-white' : 'text-white/85 hover:bg-carbon hover:text-white'
+              }`}
+            >
+              <Trash2 className="h-[22px] w-[22px]" strokeWidth={1.7} />
+              <span className="pointer-events-none fixed left-[60px] z-50 hidden rounded-sm bg-carbon px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover:block group-focus-visible:block">
+                Bajas (estadísticas por sede y producto)
+              </span>
+            </button>
+            )}
           </nav>
           {articles.length > 0 && modulo === 'cruce' && (
             <button
@@ -951,6 +969,8 @@ export default function App() {
           <span className="px-6 text-[15px] font-medium whitespace-nowrap">Cruce de Inventarios</span>
           {modulo === 'inventarios' ? (
             <span className="flex h-full items-center bg-[#ef6c00] px-6 text-[15px] font-medium whitespace-nowrap">Inventarios</span>
+          ) : modulo === 'bajas' ? (
+            <span className="flex h-full items-center bg-[#c62828] px-6 text-[15px] font-medium whitespace-nowrap">Bajas</span>
           ) : (
             articles.length > 0 && (
               <span className="flex h-full items-center bg-marca px-6 text-[15px] font-medium whitespace-nowrap">
@@ -987,8 +1007,9 @@ export default function App() {
         <main className="ml-14 min-w-0 px-4 pt-[60px] pb-8 lg:px-8">
           <div className="mx-auto max-w-[1440px]">
             {modulo === 'inventarios' && <ModuloInventarios />}
+            {modulo === 'bajas' && <ModuloBajas />}
             {/* Carga de datos: panel completo sin datos; desplegable al pulsar "Subir inventario". */}
-            <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'} ${modulo === 'inventarios' ? 'hidden' : ''}`}>
+            <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'} ${modulo !== 'cruce' ? 'hidden' : ''}`}>
               <FileUpload
                 onDataLoaded={(data) => {
                   setArticles(data);
