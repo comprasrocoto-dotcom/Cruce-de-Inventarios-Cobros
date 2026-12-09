@@ -16,7 +16,7 @@ const AppSede: React.FC = () => {
   const puede = usePuede();
   const modulos = [
     puede('inv.ver') && { id: 'inv', texto: 'Inventarios', color: '#ef6c00', Icono: ClipboardList },
-    puede('bajas.ver') && { id: 'bajas', texto: 'Bajas', color: '#c62828', Icono: Trash2 },
+    (puede('bajas.ver') || puede('bajas.registrar')) && { id: 'bajas', texto: 'Bajas', color: '#c62828', Icono: Trash2 },
   ].filter(Boolean) as { id: string; texto: string; color: string; Icono: React.ElementType }[];
   const [activo, setActivo] = useState(modulos[0]?.id);
   const actual = modulos.find((m) => m.id === activo) ?? modulos[0];
@@ -56,7 +56,7 @@ const AppSede: React.FC = () => {
 export const Raiz: React.FC = () => {
   const puede = usePuede();
   if (puede('cruce.ver')) return <App />;
-  if (puede('inv.ver') || puede('bajas.ver')) return <AppSede />;
+  if (puede('inv.ver') || puede('bajas.ver') || puede('bajas.registrar')) return <AppSede />;
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f7f8fa] px-4">
       <div className="w-full max-w-sm space-y-3 rounded border border-linea bg-white p-6 text-sm text-text-secondary">

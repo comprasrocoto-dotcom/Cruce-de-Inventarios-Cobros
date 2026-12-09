@@ -932,7 +932,7 @@ export default function App() {
             </button>
             )}
             {/* Módulo de Bajas (según permisos) */}
-            {puede('bajas.ver') && (
+            {(puede('bajas.ver') || puede('bajas.registrar')) && (
             <button
               onClick={() => setModulo('bajas')}
               aria-label="Bajas"
