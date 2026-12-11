@@ -11,7 +11,7 @@
  */
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Loader2, LogOut } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, LogOut, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { Logo } from './Logo';
 import { URL_RENTABILIDAD } from '../config';
@@ -66,6 +66,113 @@ const ENLACE =
     ? { token_hash: PARAMS.get('token_hash')!, type: PARAMS.get('type') as 'invite' | 'recovery' }
     : null;
 if (ENLACE) window.history.replaceState(null, '', window.location.pathname);
+
+/**
+ * Ventana para escribir una contraseña nueva (dos veces). La usa cada persona para
+ * cambiar la suya y el administrador para cambiar la de otro usuario.
+ * La contraseña no se guarda en la app: va directo a Supabase Auth.
+ */
+export const VentanaClave: React.FC<{
+  titulo: string;
+  email: string;
+  nota?: React.ReactNode;
+  onGuardar: (clave: string) => Promise<void>;
+  onCerrar: () => void;
+}> = ({ titulo, email, nota, onGuardar, onCerrar }) => {
+  const [clave, setClave] = useState('');
+  const [repetir, setRepetir] = useState('');
+  const [ver, setVer] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [listo, setListo] = useState(false);
+
+  const guardar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (clave.length < 8) return setError('La contraseña debe tener al menos 8 caracteres.');
+    if (clave !== repetir) return setError('Las dos contraseñas no coinciden.');
+    setEnviando(true);
+    setError(null);
+    try {
+      await onGuardar(clave);
+      setClave('');
+      setRepetir('');
+      setListo(true);
+    } catch (err) {
+      setError(`No se pudo cambiar la contraseña: ${(err as Error).message}`);
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  const campo = 'mt-1 h-9 w-full rounded-sm border border-linea bg-white px-2.5 pr-9 text-text-main outline-none focus:border-[#1976d2]';
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 px-4" onClick={onCerrar}>
+      <form
+        onSubmit={guardar}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm space-y-3 rounded border border-linea bg-white p-5 shadow-xl"
+        style={{ borderTop: '4px solid #1976d2' }}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-medium text-tinta">
+            <KeyRound className="h-4 w-4 text-[#1976d2]" />
+            {titulo}
+          </h2>
+          <button type="button" onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary hover:text-text-main">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <p className="text-sm text-text-secondary">
+          Cuenta: <b className="text-text-main break-all">{email}</b>
+        </p>
+        {listo ? (
+          <>
+            <p className="rounded-sm bg-[#e8f5e9] px-3 py-2 text-sm text-[#1b5e20]">Contraseña cambiada. Desde ya se entra con la nueva.</p>
+            <button type="button" onClick={onCerrar} className="h-9 w-full rounded-sm bg-[#1976d2] font-medium text-white hover:bg-[#1565c0]">
+              Cerrar
+            </button>
+          </>
+        ) : (
+          <>
+            {nota && <p className="rounded-sm bg-[#fff8e1] px-3 py-2 text-xs text-[#6d4c00]">{nota}</p>}
+            <label className="block text-xs text-text-secondary">
+              Contraseña nueva (mínimo 8 caracteres)
+              <span className="relative block">
+                <input type={ver ? 'text' : 'password'} required autoFocus autoComplete="new-password" value={clave} onChange={(e) => { setClave(e.target.value); setError(null); }} className={campo} />
+                <button
+                  type="button"
+                  onClick={() => setVer(!ver)}
+                  className="absolute right-2 top-1/2 mt-0.5 -translate-y-1/2 text-text-secondary hover:text-text-main"
+                  aria-label={ver ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {ver ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </span>
+            </label>
+            <label className="block text-xs text-text-secondary">
+              Repite la contraseña
+              <input type={ver ? 'text' : 'password'} required autoComplete="new-password" value={repetir} onChange={(e) => { setRepetir(e.target.value); setError(null); }} className={campo} />
+            </label>
+            {error && <p className="text-sm text-[#d32f2f]">{error}</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={onCerrar} className="h-9 flex-1 rounded-sm border border-linea text-sm text-text-secondary hover:bg-[#f7f8fa]">
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={enviando}
+                className="flex h-9 flex-1 items-center justify-center gap-2 rounded-sm bg-[#1976d2] text-sm font-medium text-white hover:bg-[#1565c0] disabled:opacity-60"
+              >
+                {enviando && <Loader2 className="h-4 w-4 animate-spin" />}
+                Guardar
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    </div>
+  );
+};
 
 const Tarjeta: React.FC<{ children: React.ReactNode; onSubmit?: (e: React.FormEvent) => void }> = ({ children, onSubmit }) => (
   <div className="min-h-screen flex items-center justify-center bg-[#f7f8fa] px-4">
@@ -229,6 +336,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   // Abrió un enlace de invitación/cambio de contraseña: falta escribir la clave.
   const [pidiendoClave, setPidiendoClave] = useState<'invite' | 'recovery' | null>(null);
   const [avisoEnlace, setAvisoEnlace] = useState<string | null>(null);
+  const [miClave, setMiClave] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -308,6 +416,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <span className="max-w-[180px] truncate">{session.user.email}</span>
         <span className="uppercase text-[10px] text-slate-500">{rol}</span>
         <button
+          onClick={() => setMiClave(true)}
+          className="flex items-center gap-1 text-[#1976d2] hover:text-[#0d47a1]"
+          title="Cambiar mi contraseña"
+        >
+          <KeyRound className="w-3.5 h-3.5" />
+          Mi clave
+        </button>
+        <button
           onClick={() => supabase.auth.signOut()}
           className="flex items-center gap-1 text-[#1976d2] hover:text-[#0d47a1]"
           title="Cerrar sesión"
@@ -316,6 +432,18 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           Salir
         </button>
       </div>
+      {miClave && (
+        <VentanaClave
+          titulo="Cambiar mi contraseña"
+          email={session.user.email ?? ''}
+          nota="Es la misma cuenta del Informe de Rentabilidad: allá también entrarás con la nueva."
+          onGuardar={async (clave) => {
+            const { error } = await supabase.auth.updateUser({ password: clave });
+            if (error) throw new Error(error.message);
+          }}
+          onCerrar={() => setMiClave(false)}
+        />
+      )}
      </PermisosContext.Provider>
     </RolContext.Provider>
   );

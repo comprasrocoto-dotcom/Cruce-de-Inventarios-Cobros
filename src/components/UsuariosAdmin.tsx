@@ -7,8 +7,8 @@
  * persona escribe la suya al abrir el enlace.
  */
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound, Loader2, MessageCircle, RotateCcw, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
-import { PERMISOS, permisoDelRol } from './AuthGate';
+import { Check, Copy, KeyRound, LockKeyhole, Loader2, MessageCircle, RotateCcw, ShieldCheck, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { PERMISOS, permisoDelRol, VentanaClave } from './AuthGate';
 import { supabase } from '../lib/supabase';
 import { AREAS, areasDeUsuarios, guardarAreas, type Area } from '../lib/conteos';
 
@@ -263,6 +263,7 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
   const [editAreas, setEditAreas] = useState<{ email: string; areas: Area[] } | null>(null);
   const [ajustes, setAjustes] = useState<Map<string, Ajustes>>(new Map());
   const [editPermisos, setEditPermisos] = useState<string | null>(null);
+  const [editClave, setEditClave] = useState<string | null>(null);
 
   const cargar = async () => {
     try {
@@ -402,6 +403,22 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
             </p>
           </form>
 
+          {editClave && (
+            <VentanaClave
+              titulo={editClave === miCorreo.toLowerCase() ? 'Cambiar mi contraseña' : 'Cambiar contraseña del usuario'}
+              email={editClave}
+              nota={
+                <>
+                  Es la misma cuenta del Informe de Rentabilidad: allá también cambia. Entrégale la clave nueva a la persona
+                  por un medio privado, o usa <b>Enlace</b> para que ella misma la escriba.
+                </>
+              }
+              onGuardar={async (clave) => {
+                await llamar({ accion: 'clave', email: editClave, clave });
+              }}
+              onCerrar={() => setEditClave(null)}
+            />
+          )}
           {enlace && <EnlaceListo {...enlace} onCerrar={() => setEnlace(null)} />}
           {aviso && <p className="rounded-sm bg-marca-suave px-3 py-2 text-sm text-tinta-2">{aviso}</p>}
           {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
@@ -535,6 +552,17 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                               Permisos
                               {nAjustes > 0 && <span className="rounded-full bg-[#ef6c00] px-1.5 text-[10px] text-white">{nAjustes}</span>}
                             </button>
+                            {u.activo && (
+                              <button
+                                onClick={() => setEditClave(u.email)}
+                                disabled={!!ocupado}
+                                title="Escribir una contraseña nueva para este usuario"
+                                className="flex h-8 items-center gap-1 rounded-sm border border-marca px-2 text-xs text-marca hover:bg-marca-suave disabled:opacity-50"
+                              >
+                                <LockKeyhole className="h-3.5 w-3.5" />
+                                Clave
+                              </button>
+                            )}
                             <button
                               onClick={() => pedirEnlace(u.email)}
                               disabled={!!ocupado}
