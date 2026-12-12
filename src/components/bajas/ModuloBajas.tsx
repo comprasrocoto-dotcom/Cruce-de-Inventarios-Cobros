@@ -225,6 +225,8 @@ export const ModuloBajas: React.FC = () => {
   const [sede, setSede] = useState('');
   const [tipo, setTipo] = useState<'' | TipoBaja>('');
   const [motivo, setMotivo] = useState('');
+  // Estado en el ERP: pendiente = todavía sin N° de baja; ingresada = ya tiene N° de baja.
+  const [estado, setEstado] = useState<'' | 'pendiente' | 'ingresada'>('');
 
   const cargar = async () => {
     const [i, b] = await Promise.all([infoBajas(), leerBajas()]);
@@ -287,9 +289,10 @@ export const ModuloBajas: React.FC = () => {
           (!fHasta || (b.fecha ?? '') <= fHasta) &&
           (!sede || b.sede === sede) &&
           (!tipo || b.tipo === tipo) &&
-          (!motivo || b.motivo === motivo)
+          (!motivo || b.motivo === motivo) &&
+          (!estado || (estado === 'ingresada') === !!b.numero_baja.trim())
       ),
-    [bajas, fDesde, fHasta, sede, tipo, motivo]
+    [bajas, fDesde, fHasta, sede, tipo, motivo, estado]
   );
 
   const sinClasificar = (bajas ?? []).some((b) => b.tipo === 'SIN_CLASIFICAR');
@@ -308,6 +311,7 @@ export const ModuloBajas: React.FC = () => {
       cobros: cobros.length,
       cobrosValor: cobros.reduce((s, b) => s + (b.valor ?? 0), 0),
       productos: new Set(filtradas.map((b) => b.codigo || b.producto)).size,
+      pendientes: filtradas.filter((b) => !b.numero_baja.trim()).length,
     };
   }, [filtradas]);
 
@@ -513,13 +517,25 @@ export const ModuloBajas: React.FC = () => {
             </option>
           ))}
         </select>
-        {(periodo !== 'todo' || sede || tipo || motivo) && (
+        <select
+          value={estado}
+          onChange={(e) => setEstado(e.target.value as '' | 'pendiente' | 'ingresada')}
+          aria-label="Estado en el ERP"
+          title="Pendiente = todavía sin N° de baja. Ingresada = ya tiene N° de baja del ERP."
+          className={`h-8 rounded-sm border bg-white px-2 text-sm ${estado ? 'border-[#1976d2] text-[#0d47a1]' : 'border-linea'}`}
+        >
+          <option value="">Todos los estados</option>
+          <option value="pendiente">⏳ Pendientes de subir al ERP</option>
+          <option value="ingresada">✅ Ingresadas al ERP</option>
+        </select>
+        {(periodo !== 'todo' || sede || tipo || motivo || estado) && (
           <button
             onClick={() => {
               setPeriodo('todo');
               setSede('');
               setTipo('');
               setMotivo('');
+              setEstado('');
             }}
             className="text-xs text-[#1976d2] underline"
           >
@@ -545,7 +561,7 @@ export const ModuloBajas: React.FC = () => {
           valor={tot.veces.toLocaleString('es-CO')}
           color="#c62828"
           icono={Trash2}
-          detalle={`${tot.productos} producto(s) distintos`}
+          detalle={`${tot.productos} producto(s) distintos · ${tot.pendientes ? `⏳ ${tot.pendientes} pendiente(s) de subir al ERP` : '✅ todas ingresadas al ERP'}`}
         />
         <Tarjeta
           titulo="Valor estimado"
@@ -1128,7 +1144,15 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
                     </form>
                   ) : (
                     <span className="mt-0.5 flex items-center gap-1 text-[11px] text-text-secondary">
-                      {b.numero_baja ? <span className="rounded bg-[#e3f2fd] px-1.5 py-0.5 font-medium text-[#0d47a1]">{b.numero_baja}</span> : 'Sin N° de baja'}
+                      {b.numero_baja ? (
+                        <span className="rounded bg-[#e8f5e9] px-1.5 py-0.5 font-medium text-[#1b5e20]" title="Ingresada al ERP">
+                          ✅ {b.numero_baja}
+                        </span>
+                      ) : (
+                        <span className="rounded bg-[#fff3e0] px-1.5 py-0.5 font-medium text-[#a84300]" title="Todavía sin N° de baja">
+                          ⏳ Pendiente ERP
+                        </span>
+                      )}
                       {editable && (
                         <button
                           onClick={() => setEditNB({ reporte: b.reporte_id, valor: b.numero_baja })}
