@@ -25,7 +25,13 @@ export const useRol = () => useContext(RolContext);
  * defecto y el administrador los ajusta por usuario en el panel "Usuarios".
  */
 export const PERMISOS: { clave: string; grupo: string; texto: string; ayuda: string }[] = [
-  { clave: 'cruce.ver', grupo: 'Cruce de inventarios', texto: 'Ver el Cruce', ayuda: 'Dashboard, análisis, trazabilidad, recetas y confiabilidad.' },
+  { clave: 'cruce.resumen', grupo: 'Cruce de inventarios', texto: 'Resumen', ayuda: 'Tablero general por sede y configuración de cobro.' },
+  { clave: 'cruce.analisis', grupo: 'Cruce de inventarios', texto: 'Análisis', ayuda: 'Análisis de diferencias por artículo, familia y centro de costos.' },
+  { clave: 'cruce.cobros', grupo: 'Cruce de inventarios', texto: 'Cobros', ayuda: 'Faltantes cobrables y valor a cobrar.' },
+  { clave: 'cruce.confiabilidad', grupo: 'Cruce de inventarios', texto: 'Confiabilidad', ayuda: 'Nivel de confiabilidad por inventario y almacén.' },
+  { clave: 'cruce.gerencial', grupo: 'Cruce de inventarios', texto: 'Gerencial', ayuda: 'Informe gerencial y reporte en PDF.' },
+  { clave: 'cruce.trazabilidad', grupo: 'Cruce de inventarios', texto: 'Trazabilidad', ayuda: 'Historial de un artículo entre inventarios.' },
+  { clave: 'cruce.ejecutivo', grupo: 'Cruce de inventarios', texto: 'Ejecutivo', ayuda: 'Tablero ejecutivo con indicadores y tendencias.' },
   { clave: 'cruce.subir', grupo: 'Cruce de inventarios', texto: 'Subir y borrar archivos', ayuda: 'Cargar inventarios y cobros al Cruce o borrarlos.' },
   { clave: 'inv.ver', grupo: 'Inventarios', texto: 'Ver Inventarios', ayuda: 'Entrar al módulo de Inventarios y ver el avance.' },
   { clave: 'inv.contar', grupo: 'Inventarios', texto: 'Abrir y contar', ayuda: 'Abrir inventarios, contar, corregir y cerrar.' },
@@ -42,11 +48,14 @@ export const PERMISOS: { clave: string; grupo: string; texto: string; ayuda: str
   { clave: 'bajas.actualizar', grupo: 'Bajas', texto: 'Administrar Bajas', ayuda: 'Motivos, listado de insumos, catálogo, N° de baja y eliminar registros.' },
 ];
 
+/** Un permiso por cada pantalla del Cruce ("cruce.ver" = tener al menos una). */
+export const PANTALLAS_CRUCE = ['cruce.resumen', 'cruce.analisis', 'cruce.cobros', 'cruce.confiabilidad', 'cruce.gerencial', 'cruce.trazabilidad', 'cruce.ejecutivo'];
+
 /** Lo que trae cada rol si el administrador no lo cambia (igual que en la base de datos). */
 export function permisoDelRol(rol: string, clave: string): boolean {
   if (rol === 'admin') return true;
   if (['inv.ver', 'inv.reporte', 'inv.calendario', 'inv.descargar', 'bajas.ver'].includes(clave)) return ['editor', 'lector', 'sede'].includes(rol);
-  if (clave === 'cruce.ver') return ['editor', 'lector'].includes(rol);
+  if (clave === 'cruce.ver' || PANTALLAS_CRUCE.includes(clave)) return ['editor', 'lector'].includes(rol);
   if (clave === 'inv.contar' || clave === 'bajas.registrar') return ['editor', 'sede'].includes(rol);
   if (['cruce.subir', 'inv.programar', 'inv.robot', 'inv.base', 'inv.pesos', 'bajas.actualizar'].includes(clave)) return rol === 'editor';
   return false;
@@ -366,7 +375,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         setPermisos(
           !p.error && p.data && typeof p.data === 'object'
             ? (p.data as Record<string, boolean>)
-            : Object.fromEntries(PERMISOS.map((x) => [x.clave, permisoDelRol(r, x.clave)]))
+            : Object.fromEntries([...PERMISOS.map((x) => x.clave), 'cruce.ver'].map((k) => [k, permisoDelRol(r, k)]))
         );
       }
       setRol(r);
