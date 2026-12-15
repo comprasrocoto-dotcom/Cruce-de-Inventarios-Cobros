@@ -72,14 +72,14 @@ type Tab =
   'RESUMEN' | 'ANÁLISIS' | 'COBROS' | 'CONFIABILIDAD' | 'GERENCIAL' | 'TRAZABILIDAD' | 'EJECUTIVO';
 
 /** Pestañas del riel de íconos (mismo orden de antes). */
-const PESTANAS: { tab: Tab; texto: string; Icono: typeof LayoutDashboard }[] = [
-  { tab: 'RESUMEN', texto: 'Resumen', Icono: LayoutDashboard },
-  { tab: 'ANÁLISIS', texto: 'Análisis', Icono: BarChart2 },
-  { tab: 'COBROS', texto: 'Cobros', Icono: DollarSign },
-  { tab: 'CONFIABILIDAD', texto: 'Confiabilidad', Icono: ShieldCheck },
-  { tab: 'GERENCIAL', texto: 'Gerencial', Icono: BarChart3 },
-  { tab: 'TRAZABILIDAD', texto: 'Trazabilidad', Icono: Activity },
-  { tab: 'EJECUTIVO', texto: 'Ejecutivo', Icono: TrendingUp },
+const PESTANAS: { tab: Tab; texto: string; Icono: typeof LayoutDashboard; permiso: string }[] = [
+  { tab: 'RESUMEN', texto: 'Resumen', Icono: LayoutDashboard, permiso: 'cruce.resumen' },
+  { tab: 'ANÁLISIS', texto: 'Análisis', Icono: BarChart2, permiso: 'cruce.analisis' },
+  { tab: 'COBROS', texto: 'Cobros', Icono: DollarSign, permiso: 'cruce.cobros' },
+  { tab: 'CONFIABILIDAD', texto: 'Confiabilidad', Icono: ShieldCheck, permiso: 'cruce.confiabilidad' },
+  { tab: 'GERENCIAL', texto: 'Gerencial', Icono: BarChart3, permiso: 'cruce.gerencial' },
+  { tab: 'TRAZABILIDAD', texto: 'Trazabilidad', Icono: Activity, permiso: 'cruce.trazabilidad' },
+  { tab: 'EJECUTIVO', texto: 'Ejecutivo', Icono: TrendingUp, permiso: 'cruce.ejecutivo' },
 ];
 
 export default function App() {
@@ -218,6 +218,12 @@ export default function App() {
   // Panel de usuarios (solo administradores).
   const esAdmin = useRol() === 'admin';
   const puede = usePuede();
+  // Solo las pantallas del Cruce que este usuario tiene habilitadas.
+  const pestanas = PESTANAS.filter((p) => puede(p.permiso));
+  useEffect(() => {
+    if (pestanas.length && !pestanas.some((p) => p.tab === activeTab)) setActiveTab(pestanas[0].tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pestanas.map((p) => p.tab).join(), activeTab]);
   const [verUsuarios, setVerUsuarios] = useState(false);
   // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
   const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas'>('cruce');
@@ -893,7 +899,7 @@ export default function App() {
           <Logo size={40} className="mb-3 shrink-0" />
           <nav className="flex flex-1 flex-col items-center gap-1" aria-label="Menú principal">
             {articles.length > 0 &&
-              PESTANAS.map(({ tab, texto, Icono }) => {
+              pestanas.map(({ tab, texto, Icono }) => {
                 const on = modulo === 'cruce' && activeTab === tab;
                 return (
                   <button
@@ -948,7 +954,7 @@ export default function App() {
             </button>
             )}
           </nav>
-          {articles.length > 0 && modulo === 'cruce' && (
+          {articles.length > 0 && modulo === 'cruce' && puede('cruce.subir') && (
             <button
               onClick={() => setMostrarCargador((v) => !v)}
               aria-label="Subir inventario"
