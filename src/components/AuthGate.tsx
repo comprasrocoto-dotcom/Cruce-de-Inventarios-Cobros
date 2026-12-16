@@ -56,8 +56,8 @@ export function permisoDelRol(rol: string, clave: string): boolean {
   if (rol === 'admin') return true;
   if (['inv.ver', 'inv.reporte', 'inv.calendario', 'inv.descargar', 'bajas.ver'].includes(clave)) return ['editor', 'lector', 'sede'].includes(rol);
   if (clave === 'cruce.ver' || PANTALLAS_CRUCE.includes(clave)) return ['editor', 'lector'].includes(rol);
-  if (clave === 'inv.contar' || clave === 'bajas.registrar') return ['editor', 'sede'].includes(rol);
-  if (['cruce.subir', 'inv.programar', 'inv.robot', 'inv.base', 'inv.pesos', 'bajas.actualizar'].includes(clave)) return rol === 'editor';
+  if (clave === 'inv.contar' || clave === 'bajas.registrar' || clave === 'inv.robot') return ['editor', 'sede'].includes(rol);
+  if (['cruce.subir', 'inv.programar', 'inv.base', 'inv.pesos', 'bajas.actualizar'].includes(clave)) return rol === 'editor';
   return false;
 }
 
