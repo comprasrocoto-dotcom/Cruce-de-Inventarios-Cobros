@@ -597,11 +597,29 @@ export async function guardarLicor(original: string | null, p: PesoLicor) {
   err(error);
 }
 
+/**
+ * Las botellas registradas para un artículo. Una referencia puede tener varias
+ * presentaciones (700, 750, 1750 ml…): van todas, primero la que mejor coincide
+ * con el nombre. Sin referencia registrada, se busca por el nombre.
+ */
+export function pesosDeArticulo(pesos: Map<string, PesoLicor>, articulo: string, codigo: string | null | undefined): PesoLicor[] {
+  const c = (codigo ?? '').trim().toUpperCase();
+  const porNombre = emparejarLicor(articulo, pesos)?.peso;
+  if (c) {
+    const mismas = [...pesos.values()].filter((p) => (p.codigo ?? '').toUpperCase() === c);
+    if (mismas.length) {
+      const ml = (p: PesoLicor) => contenidoBotella(p, p.articulo) ?? 0;
+      mismas.sort((a, b) => ml(a) - ml(b));
+      const pri = porNombre && mismas.includes(porNombre) ? porNombre : mismas[0];
+      return [pri, ...mismas.filter((p) => p !== pri)];
+    }
+  }
+  return porNombre ? [porNombre] : [];
+}
+
 /** El peso de un artículo: primero por su referencia, si no por el nombre. */
 export function pesoDeArticulo(pesos: Map<string, PesoLicor>, articulo: string, codigo: string | null | undefined): PesoLicor | undefined {
-  const c = (codigo ?? '').trim().toUpperCase();
-  if (c) for (const p of pesos.values()) if ((p.codigo ?? '').toUpperCase() === c) return p;
-  return emparejarLicor(articulo, pesos)?.peso;
+  return pesosDeArticulo(pesos, articulo, codigo)[0];
 }
 
 export async function borrarPeso(articulo: string) {
