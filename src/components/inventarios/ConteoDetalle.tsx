@@ -27,6 +27,7 @@ import {
   misAreas,
   sumarConteo,
   unidadCalc,
+  pesoDeArticulo,
   type DetalleConteo,
   type ItemConteo,
   type PesoLicor,
@@ -407,7 +408,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
       (!qn || i.articulo.toUpperCase().includes(qn) || (i.codigo ?? '').toUpperCase().includes(qn)) &&
       (filtro === 'todos' || (filtro === 'contados' ? contado.has(i.id) : !contado.has(i.id)))
   );
-  const pesoDe = (i: ItemConteo) => emparejarLicor(i.articulo, pesosBotella)?.peso;
+  const pesoDe = (i: ItemConteo) => pesoDeArticulo(pesosBotella, i.articulo, i.codigo);
   const conCalc = (i: ItemConteo) => ['ONZA', 'ML', 'COPA'].includes(unidadCalc(i.subarticulo)) || !!pesoDe(i);
 
   // ----- Evaluación por artículo (en vivo mientras se cuenta; completa al cerrar) -----
