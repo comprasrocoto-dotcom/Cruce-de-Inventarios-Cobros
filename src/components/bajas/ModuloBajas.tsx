@@ -41,6 +41,7 @@ import {
   leerArchivoTabla,
   leerBajas,
   ponerNumeroBaja,
+  ponerNumeroBajaLote,
   importarAppBajas,
   type Baja,
   type InfoBajas,
@@ -1041,6 +1042,9 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
   const [editNB, setEditNB] = useState<{ reporte: string; valor: string } | null>(null);
   const [confirmar, setConfirmar] = useState<number | null>(null);
   const [abiertas, setAbiertas] = useState<Set<number>>(new Set());
+  // Selección para poner el mismo N° de baja a varios registros
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [numLote, setNumLote] = useState('');
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hacer = async (fn: () => Promise<void>, msg: string) => {
@@ -1059,6 +1063,27 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
   const visibles = filas.filter(
     (b) => !q || [b.producto, b.codigo, b.encargado, b.notas, b.sede, b.motivo, b.numero_baja].some((x) => x.toLowerCase().includes(q))
   );
+  // Solo cuentan los seleccionados que siguen a la vista (si cambian los filtros, no se arrastran ocultos).
+  const elegidos = visibles.filter((b) => sel.has(b.id));
+  const pendientesVis = visibles.filter((b) => !b.numero_baja.trim());
+  const todosMarcados = visibles.length > 0 && elegidos.length === visibles.length;
+  const alternar = (id: number) =>
+    setSel((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const asignarLote = (numero: string) => {
+    const ids = elegidos.map((b) => b.id);
+    const limpio = numero.trim().toUpperCase();
+    hacer(async () => {
+      await ponerNumeroBajaLote(ids, limpio);
+    }, limpio ? `N° de baja ${limpio} asignado a ${ids.length} registro(s).` : `Se quitó el N° de baja a ${ids.length} registro(s).`).then(() => {
+      setSel(new Set());
+      setNumLote('');
+    });
+  };
   return (
     <Seccion
       titulo={`🧾 Registros (${visibles.length})`}
@@ -1070,10 +1095,86 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
       }
     >
       {error && <p className="mb-2 rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+      {editable && (
+        <div
+          className={`sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded border px-3 py-2 text-sm ${
+            elegidos.length ? 'border-[#1976d2] bg-[#e3f2fd]' : 'border-linea bg-[#fafafa]'
+          }`}
+        >
+          {elegidos.length ? (
+            <>
+              <b className="text-[#0d47a1]">{elegidos.length} seleccionado(s)</b>
+              <span className="text-text-secondary">→ N° de baja de HioPOS:</span>
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (numLote.trim()) asignarLote(numLote);
+                }}
+              >
+                <input
+                  autoFocus
+                  value={numLote}
+                  onChange={(e) => setNumLote(e.target.value)}
+                  placeholder="Ej: BAJARC180"
+                  aria-label="N° de baja para los seleccionados"
+                  className="h-8 w-36 rounded-sm border border-linea bg-white px-2 text-sm uppercase"
+                />
+                <button
+                  type="submit"
+                  disabled={trabajando || !numLote.trim()}
+                  className="flex h-8 items-center gap-1 rounded-sm bg-[#1976d2] px-3 font-medium text-white hover:bg-[#1565c0] disabled:opacity-50"
+                >
+                  <Check className="h-4 w-4" /> Asignar
+                </button>
+              </form>
+              {elegidos.some((b) => b.numero_baja.trim()) && (
+                <button
+                  onClick={() => asignarLote('')}
+                  disabled={trabajando}
+                  className="h-8 rounded-sm border border-linea bg-white px-2 text-text-secondary hover:text-[#b71c1c]"
+                  title="Dejar los seleccionados otra vez como pendientes"
+                >
+                  Quitar N°
+                </button>
+              )}
+              <button onClick={() => setSel(new Set())} className="ml-auto text-[#1976d2] underline">
+                Limpiar selección
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="text-text-secondary">Marca las casillas para poner el mismo N° de baja a varios productos.</span>
+              {pendientesVis.length > 0 && (
+                <button
+                  onClick={() => setSel(new Set(pendientesVis.map((b) => b.id)))}
+                  className="rounded-sm border border-[#ffcc80] bg-[#fff3e0] px-2 py-1 text-[#a84300] hover:bg-[#ffe0b2]"
+                >
+                  ⏳ Seleccionar los {pendientesVis.length} pendientes
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
           <thead>
             <tr className="border-b border-linea text-left text-[11px] text-text-secondary uppercase">
+              {editable && (
+                <th className="w-8 py-2">
+                  <input
+                    type="checkbox"
+                    checked={todosMarcados}
+                    ref={(el) => {
+                      if (el) el.indeterminate = elegidos.length > 0 && !todosMarcados;
+                    }}
+                    onChange={() => setSel(todosMarcados ? new Set() : new Set(visibles.map((b) => b.id)))}
+                    aria-label="Seleccionar todos los registros a la vista"
+                    className="h-4 w-4 cursor-pointer accent-[#1976d2]"
+                  />
+                </th>
+              )}
               <th className="w-[130px] py-2 pr-2">Fecha · Sede</th>
               <th className="px-2 py-2">Producto</th>
               <th className="w-[110px] px-2 py-2 text-right">Cantidad</th>
@@ -1086,7 +1187,18 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
           </thead>
           <tbody>
             {visibles.slice(0, mostrar).map((b) => (
-              <tr key={b.id} className="border-b border-linea/70 align-top hover:bg-[#fafafa]">
+              <tr key={b.id} className={`border-b border-linea/70 align-top ${sel.has(b.id) ? 'bg-[#e3f2fd]' : 'hover:bg-[#fafafa]'}`}>
+                {editable && (
+                  <td className="py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={sel.has(b.id)}
+                      onChange={() => alternar(b.id)}
+                      aria-label={`Seleccionar ${b.producto}`}
+                      className="h-4 w-4 cursor-pointer accent-[#1976d2]"
+                    />
+                  </td>
+                )}
                 <td className="py-2.5 pr-2">
                   <span className="block font-medium whitespace-nowrap">{fechaCorta(b.fecha)}</span>
                   <span className="block text-[11px] leading-tight text-text-secondary" title={b.sede}>
