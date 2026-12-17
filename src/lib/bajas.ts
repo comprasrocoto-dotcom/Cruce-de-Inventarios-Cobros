@@ -209,6 +209,13 @@ export async function borrarBaja(id: number) {
 }
 
 /** N° de baja (documento de HioPOS) para todo un reporte. */
+/** El mismo N° de baja para varios registros a la vez (texto vacío lo quita). Devuelve cuántos cambió. */
+export async function ponerNumeroBajaLote(ids: number[], numero: string): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_bajas_numero_lote', { p_ids: ids, p_numero: numero });
+  lanzar(error);
+  return Number(data ?? 0);
+}
+
 export async function ponerNumeroBaja(reporte: string, numero: string) {
   const { error } = await supabase.rpc('cruce_bajas_numero', { p_reporte: reporte, p_numero: numero });
   lanzar(error);
