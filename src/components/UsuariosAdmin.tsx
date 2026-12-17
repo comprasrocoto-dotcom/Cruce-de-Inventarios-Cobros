@@ -415,6 +415,7 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
               }
               onGuardar={async (clave) => {
                 await llamar({ accion: 'clave', email: editClave, clave });
+                await cargar();
               }}
               onCerrar={() => setEditClave(null)}
             />
@@ -552,17 +553,15 @@ export const UsuariosAdmin: React.FC<{ onCerrar: () => void }> = ({ onCerrar }) 
                               Permisos
                               {nAjustes > 0 && <span className="rounded-full bg-[#ef6c00] px-1.5 text-[10px] text-white">{nAjustes}</span>}
                             </button>
-                            {u.activo && (
-                              <button
-                                onClick={() => setEditClave(u.email)}
-                                disabled={!!ocupado}
-                                title="Escribir una contraseña nueva para este usuario"
-                                className="flex h-8 items-center gap-1 rounded-sm border border-marca px-2 text-xs text-marca hover:bg-marca-suave disabled:opacity-50"
-                              >
-                                <LockKeyhole className="h-3.5 w-3.5" />
-                                Clave
-                              </button>
-                            )}
+                            <button
+                              onClick={() => setEditClave(u.email)}
+                              disabled={!!ocupado}
+                              title={u.activo ? 'Escribir una contraseña nueva para este usuario' : 'Asignarle una contraseña a este usuario'}
+                              className="flex h-8 items-center gap-1 rounded-sm border border-marca px-2 text-xs text-marca hover:bg-marca-suave disabled:opacity-50"
+                            >
+                              <LockKeyhole className="h-3.5 w-3.5" />
+                              Clave
+                            </button>
                             <button
                               onClick={() => pedirEnlace(u.email)}
                               disabled={!!ocupado}
