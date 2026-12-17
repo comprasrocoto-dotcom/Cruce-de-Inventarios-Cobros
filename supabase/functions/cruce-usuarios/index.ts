@@ -8,10 +8,13 @@
  *                 que es lo que exige la base para crear cuentas) y devuelve un
  *                 enlace de un solo uso para que la persona ponga su contraseña.
  *  - enlace:      genera un enlace nuevo para crear o cambiar la contraseña.
+ *  - clave:       el administrador escribe una contraseña para un usuario del Cruce,
+ *                 tenga o no la cuenta activa (si no existe, la crea; deja el correo
+ *                 confirmado). Se pasa directo a Supabase Auth; no se guarda ni se
+ *                 registra en ningún otro lado.
  *  - cambiar_rol: admin / editor / lector / sede (con sus sedes asignadas).
  *  - sedes:       lista de sedes para asignar al rol "sede".
  *  - quitar:      le quita el acceso al Cruce (la cuenta y Rentabilidad no se tocan).
- * Nunca recibe ni guarda contraseñas: la persona la escribe ella misma al abrir el enlace.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
@@ -111,6 +114,27 @@ Deno.serve(async (req) => {
       const u = await buscarUsuario(email);
       if (!u) await admin.from('accesos').upsert({ email, rol: 'marca' }, { onConflict: 'email', ignoreDuplicates: true });
       return json({ ok: true, enlace: await crearEnlace(email, !!u) });
+    }
+
+    if (accion === 'clave') {
+      const clave = typeof body.clave === 'string' ? body.clave : '';
+      if (clave.length < 8) return json({ error: 'La contraseña debe tener al menos 8 caracteres.' }, 400);
+      if (clave.length > 72) return json({ error: 'La contraseña es demasiado larga (máximo 72 caracteres).' }, 400);
+      const { data: acc } = await admin.from('cruce_accesos').select('email').eq('email', email).maybeSingle();
+      if (!acc) return json({ error: 'Ese correo no tiene acceso al Cruce.' }, 404);
+      const u = await buscarUsuario(email);
+      if (!u) {
+        // Sin cuenta todavía: se crea ya confirmada con esta clave.
+        // Requisito de la base: estar en la lista de Rentabilidad (rol "marca" sin marcas = no ve nada allá).
+        const { error: e1 } = await admin.from('accesos').upsert({ email, rol: 'marca' }, { onConflict: 'email', ignoreDuplicates: true });
+        if (e1) throw new Error(e1.message);
+        const { error } = await admin.auth.admin.createUser({ email, password: clave, email_confirm: true });
+        if (error) throw new Error(error.message);
+        return json({ ok: true, creada: true });
+      }
+      const { error } = await admin.auth.admin.updateUserById(u.id, { password: clave, email_confirm: true });
+      if (error) throw new Error(error.message);
+      return json({ ok: true });
     }
 
     if (accion === 'cambiar_rol' || accion === 'quitar') {
