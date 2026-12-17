@@ -29,7 +29,7 @@ export const tamanoMl = (nombre: string): number | null => {
   return m ? Number(m[1]) : null;
 };
 
-const palabras = (nombre: string) => {
+export const palabras = (nombre: string) => {
   const t = tamanoMl(nombre);
   return new Set(
     sinTildes(nombre.toUpperCase())

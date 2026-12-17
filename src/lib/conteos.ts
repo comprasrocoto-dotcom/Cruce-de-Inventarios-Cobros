@@ -21,7 +21,7 @@
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 import { aNumero, leerArchivoInventario, parsearCSV, sinTildes, type Formato } from './subirInventario';
-import { emparejarLicor, tamanoMl } from './emparejarLicor';
+import { emparejarLicor, palabras, tamanoMl } from './emparejarLicor';
 
 export interface ConteoResumen {
   id: number;
@@ -604,17 +604,24 @@ export async function guardarLicor(original: string | null, p: PesoLicor) {
  */
 export function pesosDeArticulo(pesos: Map<string, PesoLicor>, articulo: string, codigo: string | null | undefined): PesoLicor[] {
   const c = (codigo ?? '').trim().toUpperCase();
+  const todas = [...pesos.values()];
+  const mismaRef = c ? todas.filter((p) => (p.codigo ?? '').toUpperCase() === c) : [];
   const porNombre = emparejarLicor(articulo, pesos)?.peso;
-  if (c) {
-    const mismas = [...pesos.values()].filter((p) => (p.codigo ?? '').toUpperCase() === c);
-    if (mismas.length) {
-      const ml = (p: PesoLicor) => contenidoBotella(p, p.articulo) ?? 0;
-      mismas.sort((a, b) => ml(a) - ml(b));
-      const pri = porNombre && mismas.includes(porNombre) ? porNombre : mismas[0];
-      return [pri, ...mismas.filter((p) => p !== pri)];
-    }
-  }
-  return porNombre ? [porNombre] : [];
+  // Otras presentaciones del mismo licor: comparten las 2 primeras palabras de la marca
+  // (sin medidas): "RON BACARDI CARTA BLANCA SUPERIOR 980 ML" ↔ "RON BACARDI … 700 ML", "… 1750 ML".
+  const marca = [...palabras(articulo)].slice(0, 2);
+  const hermanas = marca.length
+    ? todas.filter((p) => {
+        const w = palabras(p.articulo);
+        return marca.every((m) => w.has(m));
+      })
+    : [];
+  const pri = porNombre ?? mismaRef[0] ?? null;
+  // Sin una botella que coincida con el artículo no se adivina: se escriben los datos a mano.
+  if (!pri) return [];
+  const ml = (p: PesoLicor) => contenidoBotella(p, p.articulo) ?? 0;
+  const resto = [...new Set([...mismaRef, ...hermanas])].filter((p) => p !== pri).sort((a, b) => ml(a) - ml(b) || a.articulo.localeCompare(b.articulo));
+  return [pri, ...resto];
 }
 
 /** El peso de un artículo: primero por su referencia, si no por el nombre. */
