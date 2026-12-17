@@ -21,7 +21,7 @@
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
 import { aNumero, leerArchivoInventario, parsearCSV, sinTildes, type Formato } from './subirInventario';
-import { tamanoMl } from './emparejarLicor';
+import { emparejarLicor, tamanoMl } from './emparejarLicor';
 
 export interface ConteoResumen {
   id: number;
@@ -79,6 +79,8 @@ export interface PesoLicor {
   /** Opcional: si falta se lee del nombre (700 ML, 0,75L…). */
   contenido_ml: number | null;
   unidad?: string | null;
+  /** Referencia (código) de HioPOS: si está, la calculadora empareja por ella antes que por el nombre. */
+  codigo?: string | null;
 }
 
 export const AREAS = ['Bar', 'Cocina', 'Aseo', 'Empaque'] as const;
@@ -539,12 +541,19 @@ export async function eliminarConteo(id: number) {
 const numONulo = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
 
 export async function leerPesos(): Promise<Map<string, PesoLicor>> {
-  const { data, error } = await supabase.from('cruce_licores_peso').select('articulo, peso_vacio_g, peso_lleno_g, contenido_ml, unidad');
+  const { data, error } = await supabase.from('cruce_licores_peso').select('articulo, codigo, peso_vacio_g, peso_lleno_g, contenido_ml, unidad');
   err(error);
   return new Map(
     (data ?? []).map((p) => [
       p.articulo,
-      { articulo: p.articulo, peso_vacio_g: Number(p.peso_vacio_g), peso_lleno_g: numONulo(p.peso_lleno_g), contenido_ml: numONulo(p.contenido_ml), unidad: p.unidad ?? null },
+      {
+        articulo: p.articulo,
+        codigo: p.codigo ?? null,
+        peso_vacio_g: Number(p.peso_vacio_g),
+        peso_lleno_g: numONulo(p.peso_lleno_g),
+        contenido_ml: numONulo(p.contenido_ml),
+        unidad: p.unidad ?? null,
+      },
     ])
   );
 }
@@ -569,6 +578,30 @@ export async function guardarPeso(p: PesoLicor) {
     { onConflict: 'articulo' }
   );
   err(error);
+}
+
+/**
+ * Guarda un licor completo (referencia, nombre, unidad y pesos). Con `original`
+ * distinto del nombre nuevo, lo renombra sin dejar el anterior duplicado.
+ */
+export async function guardarLicor(original: string | null, p: PesoLicor) {
+  const { error } = await supabase.rpc('cruce_licor_peso_guardar', {
+    p_original: original,
+    p_articulo: p.articulo,
+    p_codigo: p.codigo ?? null,
+    p_unidad: p.unidad ?? null,
+    p_vacio: p.peso_vacio_g,
+    p_lleno: p.peso_lleno_g,
+    p_ml: p.contenido_ml,
+  });
+  err(error);
+}
+
+/** El peso de un artículo: primero por su referencia, si no por el nombre. */
+export function pesoDeArticulo(pesos: Map<string, PesoLicor>, articulo: string, codigo: string | null | undefined): PesoLicor | undefined {
+  const c = (codigo ?? '').trim().toUpperCase();
+  if (c) for (const p of pesos.values()) if ((p.codigo ?? '').toUpperCase() === c) return p;
+  return emparejarLicor(articulo, pesos)?.peso;
 }
 
 export async function borrarPeso(articulo: string) {
