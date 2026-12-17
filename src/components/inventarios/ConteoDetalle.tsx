@@ -28,6 +28,7 @@ import {
   sumarConteo,
   unidadCalc,
   pesoDeArticulo,
+  pesosDeArticulo,
   type DetalleConteo,
   type ItemConteo,
   type PesoLicor,
@@ -877,6 +878,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
           item={calc}
           sede={conteo.sede}
           peso={pesoDe(calc)}
+          opciones={pesosDeArticulo(pesosBotella, calc.articulo, calc.codigo)}
           puedeGuardarPeso={puedeGuardarPeso}
           onSumar={async (cantidad, detalle) => {
             await sumarConteo(calc.id, cantidad, detalle);

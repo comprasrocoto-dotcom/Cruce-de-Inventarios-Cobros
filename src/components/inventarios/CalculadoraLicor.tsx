@@ -6,7 +6,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { Calculator, Loader2, Plus, X } from 'lucide-react';
-import { calcularBotella, contenidoBotella, guardarPeso, unidadCalc, type ItemConteo, type PesoLicor } from '../../lib/conteos';
+import { calcularBotella, contenidoBotella, guardarLicor, unidadCalc, type ItemConteo, type PesoLicor } from '../../lib/conteos';
 
 const num = (s: string) => {
   const n = Number(String(s).replace(',', '.'));
@@ -81,12 +81,17 @@ export const CalculadoraLicor: React.FC<{
   item: ItemConteo;
   sede?: string;
   peso: PesoLicor | undefined;
+  /** Todas las botellas de la misma referencia (700, 750, 1750 ml…), para elegir cuál se pesa. */
+  opciones?: PesoLicor[];
   puedeGuardarPeso: boolean;
   onSumar: (cantidad: number, detalle: Record<string, unknown>) => Promise<void>;
   onPesoGuardado: () => void;
   onCerrar: () => void;
-}> = ({ item, sede, peso, puedeGuardarPeso, onSumar, onPesoGuardado, onCerrar }) => {
+}> = ({ item, sede, peso: pesoInicial, opciones = [], puedeGuardarPeso, onSumar, onPesoGuardado, onCerrar }) => {
   const unidad = unidadCalc(item.subarticulo);
+  // Botella que se está pesando ahora (se puede cambiar si la referencia tiene varias presentaciones)
+  const [peso, setPeso] = useState<PesoLicor | undefined>(pesoInicial ?? opciones[0]);
+  const varias = opciones.length > 1;
   const tema = temaDeSede(sede);
   const licor = emojiLicor(item.articulo, unidad);
   const [vacio, setVacio] = useState(peso ? String(peso.peso_vacio_g) : '');
@@ -96,7 +101,8 @@ export const CalculadoraLicor: React.FC<{
   });
   const [guardarParaTodos, setGuardarParaTodos] = useState(!peso && puedeGuardarPeso);
   const [pesoActual, setPesoActual] = useState('');
-  const [pesos, setPesos] = useState<number[]>([]);
+  // Cada botella pesada guarda con qué datos de botella se calculó
+  const [pesos, setPesos] = useState<{ g: number; datos: PesoLicor }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -108,19 +114,36 @@ export const CalculadoraLicor: React.FC<{
     return { articulo: (peso?.articulo ?? item.articulo).toUpperCase(), peso_vacio_g: v, peso_lleno_g: null, contenido_ml: c };
   }, [vacio, ml, item.articulo, peso?.articulo]);
 
-  const abiertas = datos ? pesos.map((g) => ({ g, ...calcularBotella(datos, g, unidad, item.articulo) })) : [];
+  const elegirBotella = (articulo: string) => {
+    const p = opciones.find((o) => o.articulo === articulo);
+    if (!p) return;
+    setPeso(p);
+    setVacio(String(p.peso_vacio_g));
+    const c = contenidoBotella(p, p.articulo);
+    setMl(c ? String(c) : '');
+    setError(null);
+  };
+  const etiqueta = (p: PesoLicor) => {
+    const c = contenidoBotella(p, p.articulo);
+    return `${c ? `${fmt(c)} ml` : 'sin ml'} · vacía ${fmt(p.peso_vacio_g)} g — ${p.articulo}`;
+  };
+
+  const abiertas = pesos.map((x) => ({ g: x.g, nombre: x.datos.articulo, ...calcularBotella(x.datos, x.g, unidad, x.datos.articulo) }));
   const faltaContenido = abiertas.some((a) => !Number.isFinite(a.valor));
   const total = Math.round(abiertas.reduce((s, a) => s + (Number.isFinite(a.valor) ? a.valor : 0), 0) * 100) / 100;
   // Cuánto queda de cada botella (si se sabe cuántos ml trae): para la botellita y el mensajito
-  const mlBotella = datos ? contenidoBotella(datos, item.articulo) : null;
-  const pctDe = (mlQueda: number) => (mlBotella ? mlQueda / mlBotella : null);
+  const pctDe = (mlQueda: number, d: PesoLicor) => {
+    const mlB = contenidoBotella(d, d.articulo);
+    return mlB ? mlQueda / mlB : null;
+  };
 
   const agregarPeso = () => {
     const g = num(pesoActual);
     if (!(g > 0)) return setError('Escribe el peso de la botella en gramos.');
-    if (datos && g < datos.peso_vacio_g * 0.9) return setError('Ese peso es menor que la botella vacía: revisa la báscula o los datos.');
+    if (!datos) return setError('Falta el peso de la botella vacía.');
+    if (g < datos.peso_vacio_g * 0.9) return setError('Ese peso es menor que la botella vacía: revisa la báscula o los datos.');
     setError(null);
-    setPesos([...pesos, g]);
+    setPesos([...pesos, { g, datos }]);
     setPesoActual('');
   };
 
@@ -133,12 +156,19 @@ export const CalculadoraLicor: React.FC<{
     setError(null);
     try {
       if (guardarParaTodos && puedeGuardarPeso) {
-        await guardarPeso(datos);
+        await guardarLicor(peso?.articulo ?? null, {
+          ...datos,
+          codigo: peso?.codigo ?? item.codigo ?? null,
+          unidad: peso?.unidad ?? unidad,
+        });
         onPesoGuardado();
       }
       await onSumar(total, {
         calculadora: true,
-        pesos_g: pesos,
+        pesos_g: pesos.map((x) => x.g),
+        ...(new Set(pesos.map((x) => x.datos.articulo)).size > 1 || varias
+          ? { botellas: pesos.map((x) => ({ g: x.g, botella: x.datos.articulo, peso_vacio_g: x.datos.peso_vacio_g, contenido_ml: x.datos.contenido_ml })) }
+          : {}),
         peso_vacio_g: datos.peso_vacio_g,
         peso_lleno_g: datos.peso_lleno_g,
         contenido_ml: datos.contenido_ml,
@@ -184,6 +214,23 @@ export const CalculadoraLicor: React.FC<{
         <div className="space-y-4 p-5">
           {/* Datos de la botella */}
           <div className="rounded-lg border p-3" style={{ background: tema.suave, borderColor: `${tema.de}33` }}>
+            {varias && (
+              <label className="mb-2 block text-[11px] text-text-secondary">
+                🍾 ¿Qué botella vas a pesar? ({opciones.length} presentaciones de esta referencia)
+                <select
+                  value={peso?.articulo ?? ''}
+                  onChange={(e) => elegirBotella(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-sm border-2 bg-white px-2 text-sm font-medium text-text-main"
+                  style={{ borderColor: tema.de }}
+                >
+                  {opciones.map((o) => (
+                    <option key={o.articulo} value={o.articulo}>
+                      {etiqueta(o)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <p className="mb-2 text-xs font-medium" style={{ color: tema.texto }}>
               🍾 Datos de la botella {peso ? `(registrados${peso.articulo !== item.articulo.toUpperCase() ? ` como "${peso.articulo}"` : ''})` : '(no registrados: escribe al menos el peso vacía)'}
             </p>
@@ -242,9 +289,9 @@ export const CalculadoraLicor: React.FC<{
             </div>
             {pesos.length > 0 && (
               <ul className="mt-2 space-y-1.5">
-                {pesos.map((g, i) => {
+                {pesos.map(({ g, datos: d }, i) => {
                   const a = abiertas[i];
-                  const pct = a ? pctDe(a.ml) : null;
+                  const pct = a ? pctDe(a.ml, d) : null;
                   return (
                     <li key={i} className="flex items-center gap-3 rounded-lg border border-linea px-3 py-2 text-xs">
                       {pct !== null ? <Botella pct={pct} color={tema.de} /> : <span className="text-lg">{licor}</span>}
@@ -252,6 +299,14 @@ export const CalculadoraLicor: React.FC<{
                         <p className="tabular-nums text-text-secondary">
                           Botella {i + 1}: {fmt(g)} g − vacía = <b className="text-text-main">{a ? `${fmt(a.neto)} g` : '—'}</b>
                         </p>
+                        {varias && (
+                          <p className="truncate text-[11px] text-text-secondary">
+                            {(() => {
+                              const c = contenidoBotella(d, d.articulo);
+                              return `${c ? `${fmt(c)} ml · ` : ''}${d.articulo}`;
+                            })()}
+                          </p>
+                        )}
                         {pct !== null && <p className="text-[11px] text-text-secondary">{Math.round(Math.max(0, pct) * 100)}% · {humor(pct)}</p>}
                       </div>
                       <span className="whitespace-nowrap text-sm font-bold tabular-nums" style={{ color: tema.texto }}>
