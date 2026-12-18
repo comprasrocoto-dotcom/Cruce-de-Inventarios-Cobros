@@ -957,14 +957,14 @@ export default function App() {
           {articles.length > 0 && modulo === 'cruce' && puede('cruce.subir') && (
             <button
               onClick={() => setMostrarCargador((v) => !v)}
-              aria-label="Subir inventario"
+              aria-label="Archivos del Cruce"
               className={`group relative mb-1 flex h-10 w-10 items-center justify-center rounded-sm transition-colors ${
                 mostrarCargador ? 'bg-marca text-white' : 'text-white/85 hover:bg-carbon hover:text-white'
               }`}
             >
               <Upload className="h-[22px] w-[22px]" strokeWidth={1.7} />
               <span className="pointer-events-none fixed left-[60px] z-50 hidden rounded-sm bg-carbon px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover:block">
-                Subir inventario
+                Archivos del Cruce: subir, ver y borrar
               </span>
             </button>
           )}
