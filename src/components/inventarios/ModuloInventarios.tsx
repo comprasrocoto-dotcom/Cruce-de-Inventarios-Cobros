@@ -483,6 +483,11 @@ export const ModuloInventarios: React.FC = () => {
                             {c.contados}/{c.articulos}
                           </span>
                         </div>
+                        {c.total_contado !== 0 && (
+                          <p className="mt-1 text-xs text-text-secondary" title="Suma de todas las cantidades contadas, como el total del documento en HioPOS">
+                            Total contado: <b className="tabular-nums text-text-main">{c.total_contado.toLocaleString('es-CO', { maximumFractionDigits: 3 })}</b>
+                          </p>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex justify-end gap-1.5">
