@@ -54,6 +54,7 @@ import {
   Users,
   ClipboardList,
   Trash2,
+  BookOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { HistoricalTraceability } from './components/HistoricalTraceability';
@@ -64,6 +65,7 @@ import { UsuariosAdmin } from './components/UsuariosAdmin';
 import { Logo } from './components/Logo';
 import { ResumenConfiabilidad } from './components/ResumenConfiabilidad';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
+import { ManualUso } from './components/manual/ManualUso';
 import { ModuloBajas } from './components/bajas/ModuloBajas';
 import { usePuede, useRol } from './components/AuthGate';
 import { supabase } from './lib/supabase';
@@ -226,7 +228,7 @@ export default function App() {
   }, [pestanas.map((p) => p.tab).join(), activeTab]);
   const [verUsuarios, setVerUsuarios] = useState(false);
   // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
-  const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas'>('cruce');
+  const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas' | 'manual'>('cruce');
   const [filters, setFilters] = useState<GlobalFilters>({
     sedes: [],
     ccs: [],
@@ -953,6 +955,20 @@ export default function App() {
               </span>
             </button>
             )}
+            {/* Manual de uso (para todos) */}
+            <button
+              onClick={() => setModulo('manual')}
+              aria-label="Manual de uso"
+              aria-current={modulo === 'manual' ? 'page' : undefined}
+              className={`group relative mt-2 flex h-10 w-10 items-center justify-center rounded-sm transition-colors ${
+                modulo === 'manual' ? 'bg-[#455a64] text-white' : 'text-white/85 hover:bg-carbon hover:text-white'
+              }`}
+            >
+              <BookOpen className="h-[22px] w-[22px]" strokeWidth={1.7} />
+              <span className="pointer-events-none fixed left-[60px] z-50 hidden rounded-sm bg-carbon px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover:block group-focus-visible:block">
+                Manual de uso
+              </span>
+            </button>
           </nav>
           {articles.length > 0 && modulo === 'cruce' && puede('cruce.subir') && (
             <button
@@ -977,6 +993,8 @@ export default function App() {
             <span className="flex h-full items-center bg-[#ef6c00] px-6 text-[15px] font-medium whitespace-nowrap">Inventarios</span>
           ) : modulo === 'bajas' ? (
             <span className="flex h-full items-center bg-[#c62828] px-6 text-[15px] font-medium whitespace-nowrap">Bajas</span>
+          ) : modulo === 'manual' ? (
+            <span className="flex h-full items-center bg-[#455a64] px-6 text-[15px] font-medium whitespace-nowrap">Manual de uso</span>
           ) : (
             articles.length > 0 && (
               <span className="flex h-full items-center bg-marca px-6 text-[15px] font-medium whitespace-nowrap">
@@ -1014,6 +1032,7 @@ export default function App() {
           <div className="mx-auto max-w-[1440px]">
             {modulo === 'inventarios' && <ModuloInventarios />}
             {modulo === 'bajas' && <ModuloBajas />}
+            {modulo === 'manual' && <ManualUso />}
             {/* Carga de datos: panel completo sin datos; desplegable al pulsar "Subir inventario". */}
             <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'} ${modulo !== 'cruce' ? 'hidden' : ''}`}>
               <FileUpload

@@ -231,3 +231,16 @@
     transition: none !important;
   }
 }
+
+/* Al imprimir (por ejemplo el Manual de uso) se ocultan el menú, la barra superior y el pie */
+@media print {
+  aside,
+  header,
+  footer {
+    display: none !important;
+  }
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

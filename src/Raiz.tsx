@@ -3,13 +3,14 @@
  * Inventarios de sus sedes; los demás ven el Cruce completo.
  */
 import React, { useState } from 'react';
-import { ClipboardList, Trash2 } from 'lucide-react';
+import { BookOpen, ClipboardList, Trash2 } from 'lucide-react';
 import App from './App';
 import { usePuede } from './components/AuthGate';
 import { supabase } from './lib/supabase';
 import { Logo } from './components/Logo';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
 import { ModuloBajas } from './components/bajas/ModuloBajas';
+import { ManualUso } from './components/manual/ManualUso';
 
 /** Vista reducida para quien no ve el Cruce: solo Inventarios y/o Bajas, según sus permisos. */
 const AppSede: React.FC = () => {
@@ -17,6 +18,7 @@ const AppSede: React.FC = () => {
   const modulos = [
     puede('inv.ver') && { id: 'inv', texto: 'Inventarios', color: '#ef6c00', Icono: ClipboardList },
     (puede('bajas.ver') || puede('bajas.registrar')) && { id: 'bajas', texto: 'Bajas', color: '#c62828', Icono: Trash2 },
+    { id: 'manual', texto: 'Manual de uso', color: '#455a64', Icono: BookOpen },
   ].filter(Boolean) as { id: string; texto: string; color: string; Icono: React.ElementType }[];
   const [activo, setActivo] = useState(modulos[0]?.id);
   const actual = modulos.find((m) => m.id === activo) ?? modulos[0];
@@ -46,7 +48,7 @@ const AppSede: React.FC = () => {
         )}
       </header>
       <main className="ml-14 min-w-0 px-4 pt-[60px] pb-8 lg:px-8">
-        <div className="mx-auto max-w-[1440px]">{actual?.id === 'bajas' ? <ModuloBajas /> : <ModuloInventarios />}</div>
+        <div className="mx-auto max-w-[1440px]">{actual?.id === 'bajas' ? <ModuloBajas /> : actual?.id === 'manual' ? <ManualUso /> : <ModuloInventarios />}</div>
       </main>
     </div>
   );
