@@ -211,3 +211,36 @@ export async function borrarTodo(): Promise<number> {
   }
   return Number(data ?? 0);
 }
+
+/** Un archivo subido al Cruce y lo que trae hoy en la base. */
+export interface CargaArchivo {
+  id: number;
+  archivo: string;
+  filas: number;
+  documentos: number;
+  desde: string | null;
+  hasta: string | null;
+  subido_por: string | null;
+  subido_en: string;
+  /** Líneas que siguen viniendo de este archivo (si otro archivo las volvió a subir, pasan a ese). */
+  lineas: number;
+  sedes: string[] | null;
+  docs: { almacen: string; fecha: string; serie: string; lineas: number }[];
+}
+
+/** Archivos subidos al Cruce, del más reciente al más viejo. Requiere "Subir y borrar archivos". */
+export async function listarCargas(): Promise<CargaArchivo[]> {
+  const { data, error } = await supabase.rpc('cruce_cargas_lista');
+  if (error) throw new Error(`No se pudo leer la lista de archivos: ${error.message}`);
+  return ((data ?? []) as CargaArchivo[]).map((c) => ({ ...c, lineas: Number(c.lineas), docs: c.docs ?? [] }));
+}
+
+/** Borra un archivo subido: todas las líneas que vienen de él. Devuelve cuántas borró. */
+export async function borrarCarga(id: number): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_borrar_carga', { p_id: id });
+  if (error) {
+    if (error.message.includes('SIN_PERMISO')) throw new Error('Tu usuario no puede borrar archivos del Cruce.');
+    throw new Error(`No se pudo borrar el archivo: ${error.message}`);
+  }
+  return Number(data ?? 0);
+}
