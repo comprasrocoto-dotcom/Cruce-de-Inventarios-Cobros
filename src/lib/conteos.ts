@@ -43,6 +43,8 @@ export interface ConteoResumen {
   pos_documento: string | null;
   pos_subido_en: string | null;
   pos_error: string | null;
+  /** Suma de todas las cantidades contadas (como el total del documento en HioPOS). */
+  total_contado: number;
 }
 
 export interface ItemConteo {
@@ -238,7 +240,12 @@ export const filtrarPorSede = (filas: FilaStock[], sede: string) => {
 export async function listarConteos(): Promise<ConteoResumen[]> {
   const { data, error } = await supabase.rpc('cruce_conteos_lista');
   err(error);
-  return (data ?? []).map((c: ConteoResumen) => ({ ...c, articulos: Number(c.articulos), contados: Number(c.contados) }));
+  return (data ?? []).map((c: ConteoResumen) => ({
+    ...c,
+    articulos: Number(c.articulos),
+    contados: Number(c.contados),
+    total_contado: Number(c.total_contado ?? 0),
+  }));
 }
 
 // ---------- Calendario / programación de inventarios ----------
