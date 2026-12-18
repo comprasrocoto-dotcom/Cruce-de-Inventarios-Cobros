@@ -5,6 +5,7 @@ import { ArticleSummary } from '../types';
 import { leerLineas, aFormatoHioPOS, LineaInventario } from '../lib/inventariosSupabase';
 import { leerArchivoInventario, subirInventario, borrarTodo } from '../lib/subirInventario';
 import { supabase } from '../lib/supabase';
+import { ArchivosCruce } from './ArchivosCruce';
 
 const NOMBRE_FUENTE = 'Supabase - Inventarios';
 
@@ -75,6 +76,8 @@ export const FileUpload: React.FC<FileUploadProps> = ({
   );
   // Referencia al <input type="file"> oculto, para disparar el diálogo nativo.
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Para que la lista de archivos se actualice después de subir o borrar
+  const [tokenLista, setTokenLista] = useState(0);
 
   /**
    * Carga todos los inventarios guardados en Supabase (tabla `cruce_inventarios`).
@@ -94,6 +97,7 @@ export const FileUpload: React.FC<FileUploadProps> = ({
       if (items.length === 0) throw new Error('No se encontraron articulos validos.');
       setFileInfo({ name: NOMBRE_FUENTE, sheet: 'cruce_inventarios', rows: rawData.length });
       if (onFileNameChange) onFileNameChange(NOMBRE_FUENTE);
+      setTokenLista((t) => t + 1);
       onLineasCargadas?.(lineas);
       onDataLoaded(items, debug);
     } catch (err) {
@@ -205,14 +209,12 @@ export const FileUpload: React.FC<FileUploadProps> = ({
     <div
       className={
         comoDropdown
-          ? 'absolute right-6 top-full mt-2 z-50 w-96 max-w-[90vw] bg-[#f7f8fa] border border-[#e0e0e0] rounded-xl p-4 shadow-2xl flex flex-col gap-3'
+          ? 'absolute right-6 top-full mt-2 z-50 w-[600px] max-w-[92vw] max-h-[85vh] overflow-y-auto bg-[#f7f8fa] border border-[#e0e0e0] rounded-xl p-4 shadow-2xl flex flex-col gap-3'
           : 'flex flex-col gap-3'
       }
     >
       {comoDropdown && (
-        <p className="text-[10px] uppercase tracking-widest text-[#5f6368] font-bold">
-          Inventarios en la base
-        </p>
+        <p className="text-sm font-bold text-[#0d47a1]">Archivos del Cruce</p>
       )}
       {/* Banner de error con acción de reintento sobre Supabase. */}
       {error && (
@@ -264,11 +266,13 @@ export const FileUpload: React.FC<FileUploadProps> = ({
           onChange={handleFileInput}
         />
         <Upload className="w-5 h-5 text-gray-400 mx-auto mb-1" />
-        <p className="text-xs font-medium text-[#5f6368]">Subir inventario de HioPOS a la base</p>
+        <p className="text-xs font-medium text-[#5f6368]">Sumar un archivo nuevo de HioPOS</p>
         <p className="text-xs text-gray-400">
           Arrastra el archivo .csv o .xlsx o haz clic para seleccionar. Se suma a lo que ya está.
         </p>
       </div>
+
+      <ArchivosCruce token={tokenLista} onCambio={() => loadFromSupabase()} />
 
       {/* Borrar toda la base: solo administrador, con confirmación escrita. */}
       {esAdmin && (
