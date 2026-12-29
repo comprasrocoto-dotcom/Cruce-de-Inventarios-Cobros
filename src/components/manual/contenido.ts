@@ -305,6 +305,17 @@ export const MANUAL: Capitulo[] = [
         ],
       },
       {
+        id: 'respuesta-proveedor',
+        titulo: 'Respuesta del proveedor',
+        permiso: 'Registrar avisos',
+        pasos: [
+          'En la lista, columna «Respuesta», toca «Anexar respuesta».',
+          'Escribe qué respondió el proveedor (reposición, nota crédito, cambio…) y la fecha, y toca «Guardar respuesta».',
+          'Con «Anexar documento o foto» sube el PDF o las fotos que envió el proveedor (por ejemplo, el aviso firmado).',
+          'El aviso queda marcado «Respondió». El filtro «Sin respuesta del proveedor» muestra los que faltan.',
+        ],
+      },
+      {
         id: 'proveedores',
         titulo: 'Listado de proveedores',
         puntos: [
