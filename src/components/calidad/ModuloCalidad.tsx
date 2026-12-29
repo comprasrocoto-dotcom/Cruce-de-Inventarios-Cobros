@@ -4,7 +4,7 @@
  * seguimiento hasta cerrarlo.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Building2, Camera, CheckCircle2, Download, FileDown, ListChecks, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Building2, Camera, MessageSquareReply, CheckCircle2, Download, FileDown, ListChecks, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
 import { ElegirFotos, VentanaSoportes } from '../FotosSoporte';
@@ -17,6 +17,7 @@ import {
   borrarFotoAviso,
   buscarItemsCalidad,
   cambiarEstadoAviso,
+  guardarRespuestaAviso,
   leerAvisos,
   motivosCalidad,
   registrarAviso,
@@ -293,6 +294,57 @@ const NuevoAvisoForm: React.FC<{ onGuardado: (msg: string) => Promise<void> }> =
   );
 };
 
+// ------------------------------------------------------------- respuesta del proveedor
+
+const FormRespuesta: React.FC<{ aviso: AvisoCalidad; puedeEditar: boolean; onGuardado: (msg: string) => Promise<void> }> = ({ aviso, puedeEditar, onGuardado }) => {
+  const [texto, setTexto] = useState(aviso.respuesta);
+  const [fecha, setFecha] = useState(aviso.respuesta_fecha ?? (aviso.respuesta ? '' : hoyBogota()));
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const cambio = texto.trim() !== aviso.respuesta || (fecha || null) !== (aviso.respuesta_fecha || null);
+  const guardar = async () => {
+    setGuardando(true);
+    setError(null);
+    try {
+      await guardarRespuestaAviso(aviso.id, texto, fecha || null);
+      await onGuardado('Respuesta del proveedor guardada.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <div className="mb-4 space-y-2 rounded-sm border border-linea bg-[#fafafa] p-3">
+      {error && <p className="rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+      <label className="block text-sm">
+        <span className="mb-0.5 block text-[12px] font-medium text-text-secondary">¿Qué respondió el proveedor?</span>
+        <textarea
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          disabled={!puedeEditar}
+          rows={3}
+          placeholder="Ej.: repone 2 kg el viernes / emite nota crédito por $35.000 / no acepta porque…"
+          className="w-full rounded-sm border border-linea bg-white p-2"
+        />
+      </label>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-0.5 block text-[12px] font-medium text-text-secondary">Fecha de la respuesta</span>
+          <input type="date" value={fecha} max={hoyBogota()} onChange={(e) => setFecha(e.target.value)} disabled={!puedeEditar} className="h-9 rounded-sm border border-linea bg-white px-2" />
+        </label>
+        {puedeEditar && (
+          <button onClick={guardar} disabled={!cambio || guardando} className="flex h-9 items-center gap-2 rounded-sm px-4 text-sm font-bold text-white disabled:opacity-50" style={{ background: COLOR }}>
+            {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Guardar respuesta
+          </button>
+        )}
+        {aviso.respuesta_por && <span className="text-[11px] text-text-secondary">Registrada por {aviso.respuesta_por.split('@')[0]}</span>}
+      </div>
+      <p className="pt-1 text-[12px] font-medium text-text-secondary">Documentos que envió el proveedor (PDF o fotos):</p>
+    </div>
+  );
+};
+
 // ------------------------------------------------------------- lista
 
 const ListaAvisos: React.FC<{
@@ -303,11 +355,12 @@ const ListaAvisos: React.FC<{
   const gestiona = puede('calidad.gestionar');
   const subeFotos = puede('calidad.registrar') || gestiona;
   const [sede, setSede] = useState('');
-  const [estado, setEstado] = useState<'' | 'ABIERTO' | 'CERRADO'>('');
+  const [estado, setEstado] = useState<'' | 'ABIERTO' | 'CERRADO' | 'SIN_RESPUESTA'>('');
   const [buscar, setBuscar] = useState('');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [verFotos, setVerFotos] = useState<number | null>(null);
+  const [verRespuesta, setVerRespuesta] = useState<number | null>(null);
   const [cerrando, setCerrando] = useState<{ id: number; nota: string } | null>(null);
   const [confirmar, setConfirmar] = useState<number | null>(null);
   const [trabajando, setTrabajando] = useState(false);
@@ -336,10 +389,10 @@ const ListaAvisos: React.FC<{
   const visibles = avisos.filter(
     (a) =>
       (!sede || a.sede === sede) &&
-      (!estado || a.estado === estado) &&
+      (!estado || (estado === 'SIN_RESPUESTA' ? !a.respuesta && !a.anexos.length : a.estado === estado)) &&
       (!desde || a.fecha >= desde) &&
       (!hasta || a.fecha <= hasta) &&
-      (!q || [a.item, a.codigo, a.lote, a.motivo, a.proveedor, a.notas, String(a.id)].some((x) => x.toLowerCase().includes(q)))
+      (!q || [a.item, a.codigo, a.lote, a.motivo, a.proveedor, a.notas, a.respuesta, String(a.id)].some((x) => x.toLowerCase().includes(q)))
   );
 
   const hacer = async (fn: () => Promise<void>, msg: string) => {
@@ -370,6 +423,9 @@ const ListaAvisos: React.FC<{
       Notas: a.notas,
       Fotos: a.fotos.length,
       Estado: a.estado === 'CERRADO' ? 'Cerrado' : 'Abierto',
+      'Respuesta del proveedor': a.respuesta,
+      'Fecha respuesta': a.respuesta_fecha ?? '',
+      'Anexos respuesta': a.anexos.length,
       'Nota de cierre': a.cierre_nota,
       'Registrado por': a.creado_por,
     }));
@@ -380,6 +436,7 @@ const ListaAvisos: React.FC<{
   };
 
   const enFotos = avisos.find((a) => a.id === verFotos);
+  const enRespuesta = avisos.find((a) => a.id === verRespuesta);
 
   return (
     <section className="rounded border border-linea bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
@@ -400,6 +457,7 @@ const ListaAvisos: React.FC<{
           <option value="">Abiertos y cerrados</option>
           <option value="ABIERTO">Solo abiertos</option>
           <option value="CERRADO">Solo cerrados</option>
+          <option value="SIN_RESPUESTA">Sin respuesta del proveedor</option>
         </select>
         <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} aria-label="Desde" className="h-9 rounded-sm border border-linea px-2" />
         <span className="text-text-secondary">a</span>
@@ -424,6 +482,7 @@ const ListaAvisos: React.FC<{
                 <th className="px-2 py-2">Motivo</th>
                 <th className="px-2 py-2">Notas</th>
                 <th className="px-2 py-2">Foto / PDF</th>
+                <th className="px-2 py-2">Respuesta</th>
                 <th className="py-2 pr-4 pl-2">Estado</th>
               </tr>
             </thead>
@@ -470,6 +529,23 @@ const ListaAvisos: React.FC<{
                     >
                       {haciendoPdf === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} PDF
                     </button>
+                  </td>
+                  <td className="max-w-[180px] px-2 py-2.5">
+                    {a.respuesta || a.anexos.length ? (
+                      <button onClick={() => setVerRespuesta(a.id)} className="block text-left" title="Ver o editar la respuesta del proveedor">
+                        <span className="inline-flex items-center gap-1 rounded bg-[#e8f5e9] px-2 py-0.5 text-[12px] font-medium text-[#1b5e20]">
+                          <MessageSquareReply className="h-3.5 w-3.5" /> Respondió{a.anexos.length ? ` · ${a.anexos.length} anexo(s)` : ''}
+                        </span>
+                        {a.respuesta && <span className="mt-1 line-clamp-2 block text-[11px] text-text-secondary">{a.respuesta}</span>}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setVerRespuesta(a.id)}
+                        className="inline-flex items-center gap-1 rounded border border-dashed border-[#ffb74d] px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[#a84300] hover:bg-[#fff3e0]"
+                      >
+                        <MessageSquareReply className="h-3.5 w-3.5" /> {subeFotos ? 'Anexar respuesta' : 'Sin respuesta'}
+                      </button>
+                    )}
                   </td>
                   <td className="py-2.5 pr-4 pl-2">
                     {a.estado === 'CERRADO' ? (
@@ -557,6 +633,23 @@ const ListaAvisos: React.FC<{
           vacio="Este aviso todavía no tiene foto."
           onCambio={onCambio}
           onCerrar={() => setVerFotos(null)}
+        />
+      )}
+      {enRespuesta && (
+        <VentanaSoportes
+          tituloVentana="Respuesta del proveedor"
+          titulo={`Aviso N° ${enRespuesta.id} · ${enRespuesta.item}${enRespuesta.proveedor ? ` · ${enRespuesta.proveedor}` : ''}`}
+          soportes={enRespuesta.anexos}
+          puedeSubir={subeFotos}
+          puedeBorrarTodo={gestiona}
+          miCorreo={miCorreo}
+          subir={(f) => subirFotosAviso(enRespuesta.id, f, 'RESPUESTA')}
+          borrar={borrarFotoAviso}
+          vacio="Todavía no hay documentos de la respuesta."
+          textoAgregar="Anexar documento o foto"
+          encabezado={<FormRespuesta key={`${enRespuesta.id}-${enRespuesta.respuesta}-${enRespuesta.respuesta_fecha}`} aviso={enRespuesta} puedeEditar={subeFotos} onGuardado={onCambio} />}
+          onCambio={onCambio}
+          onCerrar={() => setVerRespuesta(null)}
         />
       )}
     </section>
