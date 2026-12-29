@@ -144,3 +144,52 @@ export async function borrarAviso(aviso: AvisoCalidad) {
   const { error } = await supabase.rpc('cruce_calidad_borrar', { p_id: aviso.id });
   lanzar(error);
 }
+
+// ------------------------------------------------- proveedores
+
+export interface Proveedor {
+  id: number;
+  razon_social: string;
+  nombre_comercial: string;
+  nit: string;
+  telefono: string;
+  telefono2: string;
+  correo: string;
+  asesor: string;
+  marcas: string;
+  articulos: number;
+}
+
+export async function leerProveedores(): Promise<Proveedor[]> {
+  const { data, error } = await supabase.rpc('cruce_proveedores_lista');
+  lanzar(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    id: Number(r.id),
+    razon_social: String(r.razon_social ?? ''),
+    nombre_comercial: String(r.nombre_comercial ?? ''),
+    nit: String(r.nit ?? ''),
+    telefono: String(r.telefono ?? ''),
+    telefono2: String(r.telefono2 ?? ''),
+    correo: String(r.correo ?? ''),
+    asesor: String(r.asesor ?? ''),
+    marcas: String(r.marcas ?? ''),
+    articulos: Number(r.articulos ?? 0),
+  }));
+}
+
+/** Nombre con el que se guarda el proveedor en el aviso. */
+export const nombreProveedor = (p: Proveedor) =>
+  p.nombre_comercial && p.nombre_comercial.toUpperCase() !== p.razon_social.toUpperCase() ? `${p.nombre_comercial} — ${p.razon_social}` : p.razon_social;
+
+/** Sin tildes y en minúscula, para buscar. */
+export const normalizar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+export const textoBusquedaProveedor = (p: Proveedor) =>
+  normalizar([p.razon_social, p.nombre_comercial, p.nit, p.asesor, p.marcas, p.telefono, p.correo].join(' '));
+
+/** Reemplaza el listado con las filas del Excel de proveedores. Devuelve cuántos quedaron. */
+export async function cargarProveedores(filas: Omit<Proveedor, 'id'>[]): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_proveedores_cargar', { p_filas: filas });
+  lanzar(error);
+  return Number(data);
+}
