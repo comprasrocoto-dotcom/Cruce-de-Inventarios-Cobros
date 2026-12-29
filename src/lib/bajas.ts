@@ -6,6 +6,7 @@
  */
 import * as XLSX from 'xlsx';
 import { supabase } from './supabase';
+import { borrarFotos, subirFoto } from './fotos';
 
 
 export type TipoBaja = 'INSUMO' | 'VENTA' | 'SIN_CLASIFICAR';
@@ -380,4 +381,58 @@ export async function guardarCatalogo(lista: ReturnType<typeof extraerCatalogo>)
     n += Number(data) || 0;
   }
   return n;
+}
+
+// ------------------------------------------------- fotos de soporte
+
+/** Foto (o PDF) de soporte de un reporte de baja (almacenamiento privado, carpeta bajas/<reporte>/). */
+export interface SoporteBaja {
+  id: number;
+  reporte_id: string;
+  ruta: string;
+  nombre: string;
+  subido_por: string;
+  subido_en: string;
+}
+
+/** Todos los soportes que el usuario puede ver, agrupados por reporte. */
+export async function leerSoportes(): Promise<Map<string, SoporteBaja[]>> {
+  const { data, error } = await supabase.rpc('cruce_bajas_soportes_lista');
+  lanzar(error);
+  const m = new Map<string, SoporteBaja[]>();
+  for (const r of (data ?? []) as Record<string, unknown>[]) {
+    const s: SoporteBaja = {
+      id: Number(r.id),
+      reporte_id: String(r.reporte_id),
+      ruta: String(r.ruta),
+      nombre: String(r.nombre ?? ''),
+      subido_por: String(r.subido_por ?? ''),
+      subido_en: String(r.subido_en ?? ''),
+    };
+    m.set(s.reporte_id, [...(m.get(s.reporte_id) ?? []), s]);
+  }
+  return m;
+}
+
+/** Sube varias fotos al reporte. Devuelve cuántas subieron. */
+export async function subirSoportes(reporte: string, archivos: File[]): Promise<number> {
+  let n = 0;
+  for (const a of archivos) {
+    const ruta = await subirFoto(`bajas/${reporte}`, a);
+    const { error } = await supabase.rpc('cruce_bajas_soporte_agregar', { p_reporte: reporte, p_ruta: ruta, p_nombre: a.name });
+    if (error) {
+      await borrarFotos([ruta]);
+      throw new Error(error.message);
+    }
+    n++;
+  }
+  return n;
+}
+
+export { enlaceFoto as enlaceSoporte } from './fotos';
+
+export async function borrarSoporte(id: number) {
+  const { data, error } = await supabase.rpc('cruce_bajas_soporte_borrar', { p_id: id });
+  lanzar(error);
+  if (data) await borrarFotos([String(data)]);
 }

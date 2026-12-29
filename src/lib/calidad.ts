@@ -1,0 +1,146 @@
+/**
+ * Avisos de calidad: un producto que llegó o salió con problema de calidad
+ * (ítem, unidad, lote, fecha, motivo y foto). Cada sede ve y registra los suyos;
+ * el administrador los cierra con una nota cuando se resuelven.
+ */
+import { supabase } from './supabase';
+import { borrarFotos, subirFoto } from './fotos';
+import type { FotoSoporte } from '../components/FotosSoporte';
+
+export interface AvisoCalidad {
+  id: number;
+  sede: string;
+  fecha: string;
+  codigo: string;
+  item: string;
+  unidad: string;
+  lote: string;
+  cantidad: number | null;
+  motivo: string;
+  proveedor: string;
+  notas: string;
+  estado: 'ABIERTO' | 'CERRADO';
+  cierre_nota: string;
+  cerrado_por: string;
+  cerrado_en: string | null;
+  creado_por: string;
+  creado_en: string;
+  fotos: FotoSoporte[];
+}
+
+export interface NuevoAviso {
+  sede: string;
+  fecha: string;
+  codigo: string;
+  item: string;
+  unidad: string;
+  lote: string;
+  cantidad: number | null;
+  motivo: string;
+  proveedor: string;
+  notas: string;
+}
+
+const lanzar = (error: { message: string } | null) => {
+  if (error) throw new Error(error.message);
+};
+
+export async function leerAvisos(): Promise<AvisoCalidad[]> {
+  const { data, error } = await supabase.rpc('cruce_calidad_lista');
+  lanzar(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+    id: Number(r.id),
+    sede: String(r.sede ?? ''),
+    fecha: String(r.fecha ?? ''),
+    codigo: String(r.codigo ?? ''),
+    item: String(r.item ?? ''),
+    unidad: String(r.unidad ?? ''),
+    lote: String(r.lote ?? ''),
+    cantidad: r.cantidad === null || r.cantidad === undefined ? null : Number(r.cantidad),
+    motivo: String(r.motivo ?? ''),
+    proveedor: String(r.proveedor ?? ''),
+    notas: String(r.notas ?? ''),
+    estado: r.estado === 'CERRADO' ? 'CERRADO' : 'ABIERTO',
+    cierre_nota: String(r.cierre_nota ?? ''),
+    cerrado_por: String(r.cerrado_por ?? ''),
+    cerrado_en: (r.cerrado_en as string) ?? null,
+    creado_por: String(r.creado_por ?? ''),
+    creado_en: String(r.creado_en ?? ''),
+    fotos: ((r.fotos as Record<string, unknown>[]) ?? []).map((f) => ({
+      id: Number(f.id),
+      ruta: String(f.ruta),
+      nombre: String(f.nombre ?? ''),
+      subido_por: String(f.subido_por ?? ''),
+      subido_en: String(f.subido_en ?? ''),
+    })),
+  }));
+}
+
+export async function sedesParaCalidad(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('cruce_calidad_mis_sedes');
+  lanzar(error);
+  return ((data ?? []) as { sede: string }[]).map((r) => r.sede);
+}
+
+export async function buscarItemsCalidad(q: string, sede: string): Promise<{ codigo: string; nombre: string; unidad: string }[]> {
+  const { data, error } = await supabase.rpc('cruce_calidad_productos', { p_q: q, p_sede: sede || null });
+  lanzar(error);
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ codigo: String(r.codigo ?? ''), nombre: String(r.nombre ?? ''), unidad: String(r.unidad ?? '') }));
+}
+
+/** Motivos activos (los mismos de Bajas). */
+export async function motivosCalidad(): Promise<string[]> {
+  const { data, error } = await supabase.rpc('cruce_bajas_motivos_lista');
+  lanzar(error);
+  return ((data ?? []) as { nombre: string; activo: boolean }[]).filter((m) => m.activo).map((m) => m.nombre);
+}
+
+/** Guarda el aviso y devuelve su número. */
+export async function registrarAviso(a: NuevoAviso): Promise<number> {
+  const { data, error } = await supabase.rpc('cruce_calidad_registrar', {
+    p_sede: a.sede,
+    p_fecha: a.fecha,
+    p_codigo: a.codigo,
+    p_item: a.item,
+    p_unidad: a.unidad,
+    p_lote: a.lote,
+    p_cantidad: a.cantidad,
+    p_motivo: a.motivo,
+    p_proveedor: a.proveedor,
+    p_notas: a.notas,
+  });
+  lanzar(error);
+  return Number(data);
+}
+
+export async function subirFotosAviso(aviso: number, archivos: File[]): Promise<number> {
+  let n = 0;
+  for (const a of archivos) {
+    const ruta = await subirFoto(`calidad/${aviso}`, a);
+    const { error } = await supabase.rpc('cruce_calidad_foto_agregar', { p_aviso: aviso, p_ruta: ruta, p_nombre: a.name });
+    if (error) {
+      await borrarFotos([ruta]);
+      throw new Error(error.message);
+    }
+    n++;
+  }
+  return n;
+}
+
+export async function borrarFotoAviso(id: number) {
+  const { data, error } = await supabase.rpc('cruce_calidad_foto_borrar', { p_id: id });
+  lanzar(error);
+  if (data) await borrarFotos([String(data)]);
+}
+
+export async function cambiarEstadoAviso(id: number, estado: 'ABIERTO' | 'CERRADO', nota = '') {
+  const { error } = await supabase.rpc('cruce_calidad_estado', { p_id: id, p_estado: estado, p_nota: nota });
+  lanzar(error);
+}
+
+/** Borra el aviso con sus fotos (los archivos primero: después ya no se podría). */
+export async function borrarAviso(aviso: AvisoCalidad) {
+  await borrarFotos(aviso.fotos.map((f) => f.ruta));
+  const { error } = await supabase.rpc('cruce_calidad_borrar', { p_id: aviso.id });
+  lanzar(error);
+}
