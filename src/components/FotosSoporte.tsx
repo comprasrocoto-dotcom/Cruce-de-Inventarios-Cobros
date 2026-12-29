@@ -13,6 +13,7 @@ export interface FotoSoporte {
   nombre: string;
   subido_por: string;
   subido_en: string;
+  tipo?: string;
 }
 
 const ACEPTA = 'image/*,application/pdf';
@@ -113,7 +114,12 @@ export const VentanaSoportes: React.FC<{
   onCambio: (msg: string) => Promise<void>;
   onCerrar: () => void;
   vacio?: string;
-}> = ({ titulo, soportes, puedeSubir, puedeBorrarTodo, miCorreo, subir: subirFn, borrar: borrarFn, onCambio, onCerrar, vacio }) => {
+  /** Título de la ventana (por defecto «Fotos de soporte»). */
+  tituloVentana?: string;
+  textoAgregar?: string;
+  /** Contenido extra arriba de las fotos (ej.: el texto de la respuesta). */
+  encabezado?: React.ReactNode;
+}> = ({ titulo, soportes, puedeSubir, puedeBorrarTodo, miCorreo, subir: subirFn, borrar: borrarFn, onCambio, onCerrar, vacio, tituloVentana, textoAgregar, encabezado }) => {
   const ref = useRef<HTMLInputElement>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +132,7 @@ export const VentanaSoportes: React.FC<{
     setError(null);
     try {
       const n = await subirFn(archivos);
-      await onCambio(`${n} foto(s) de soporte agregada(s).`);
+      await onCambio(`${n} archivo(s) agregado(s).`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -152,7 +158,7 @@ export const VentanaSoportes: React.FC<{
       <div role="dialog" aria-label="Fotos de soporte" className="max-h-[90vh] w-full max-w-xl overflow-auto rounded bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-bold">Fotos de soporte</h3>
+            <h3 className="font-bold">{tituloVentana ?? 'Fotos de soporte'}</h3>
             <p className="text-[12px] text-text-secondary">{titulo}</p>
           </div>
           <button onClick={onCerrar} aria-label="Cerrar" className="text-text-secondary hover:text-text-primary">
@@ -160,6 +166,7 @@ export const VentanaSoportes: React.FC<{
           </button>
         </div>
         {error && <p className="mb-3 rounded-sm bg-[#fdecea] px-3 py-2 text-sm text-[#b71c1c]">{error}</p>}
+        {encabezado}
         {!soportes.length ? (
           <p className="rounded-sm border border-dashed border-linea p-6 text-center text-sm text-text-secondary">{vacio ?? 'Todavía no tiene fotos de soporte.'}</p>
         ) : (
@@ -208,7 +215,7 @@ export const VentanaSoportes: React.FC<{
               disabled={trabajando}
               className="flex h-10 items-center gap-2 rounded-sm bg-[#c62828] px-4 text-sm font-bold text-white hover:bg-[#b71c1c] disabled:opacity-50"
             >
-              {trabajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} Agregar foto
+              {trabajando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />} {textoAgregar ?? 'Agregar foto'}
             </button>
             <p className="mt-1.5 text-[11px] text-text-secondary">Desde el celular puedes tomar la foto con la cámara. Las fotos se guardan privadas: solo las ven quienes tienen acceso a esa sede.</p>
           </div>
