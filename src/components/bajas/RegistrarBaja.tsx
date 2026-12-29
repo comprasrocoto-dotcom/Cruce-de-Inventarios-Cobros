@@ -6,12 +6,14 @@
  *  - Motivos: los que crea el administrador en Configuración.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { ElegirFotos } from '../FotosSoporte';
 import { AlertTriangle, Check, Loader2, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import {
   buscarProductosBaja,
   guardarMotivo,
   leerMotivos,
   registrarBajas,
+  subirSoportes,
   sedesParaBajas,
   type LineaBaja,
   type MotivoBaja,
@@ -66,7 +68,8 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
   const [buscando, setBuscando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listo, setListo] = useState<{ reporte: string; n: number; sede: string } | null>(null);
+  const [listo, setListo] = useState<{ reporte: string; n: number; sede: string; fotos: number } | null>(null);
+  const [fotos, setFotos] = useState<File[]>([]);
   const contador = useRef(1);
 
   useEffect(() => {
@@ -130,7 +133,16 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
       );
       recordar.guardar('bajas.sede', sede);
       recordar.guardar('bajas.encargado', encargado.trim());
-      setListo({ reporte, n: lineas.length, sede });
+      let subidas = 0;
+      if (fotos.length) {
+        try {
+          subidas = await subirSoportes(reporte, fotos);
+        } catch (e) {
+          setError(`La baja quedó guardada, pero la foto no subió: ${(e as Error).message}. Puedes agregarla en Detalle → 📷.`);
+        }
+      }
+      setFotos([]);
+      setListo({ reporte, n: lineas.length, sede, fotos: subidas });
       setLineas([]);
       setTipo(''); // la próxima baja vuelve a pedir el tipo
       await onGuardado(`Baja registrada en ${sede}: ${lineas.length} producto(s).`);
@@ -155,6 +167,7 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
       {listo && (
         <p className="flex flex-wrap items-center gap-2 rounded-sm border border-[#c8e6c9] bg-[#e8f5e9] px-3 py-2 text-sm text-[#1b5e20]">
           <Check className="h-4 w-4" /> Guardado: {listo.n} producto(s) en {listo.sede}. Reporte <span className="font-mono text-[12px]">{listo.reporte.slice(0, 10)}</span>.
+          {listo.fotos > 0 && ` ${listo.fotos} foto(s) de soporte.`}
           Puedes registrar otra baja.
         </p>
       )}
@@ -366,6 +379,7 @@ export const VistaRegistrar: React.FC<{ onGuardado: (msg: string) => Promise<voi
         )}
 
         <div className="flex flex-wrap items-center gap-3 border-t border-linea p-4">
+          <ElegirFotos archivos={fotos} onCambio={setFotos} disabled={guardando} />
           <button
             onClick={guardar}
             disabled={!!problemas.length || guardando}

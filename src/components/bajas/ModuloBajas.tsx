@@ -27,6 +27,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { GestionMotivos, VistaRegistrar } from './RegistrarBaja';
+import { VentanaSoportes } from '../FotosSoporte';
+import { supabase } from '../../lib/supabase';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
@@ -40,6 +42,10 @@ import {
   infoBajas,
   leerArchivoTabla,
   leerBajas,
+  leerSoportes,
+  subirSoportes,
+  borrarSoporte,
+  type SoporteBaja,
   ponerNumeroBaja,
   ponerNumeroBajaLote,
   importarAppBajas,
@@ -616,6 +622,7 @@ export const ModuloBajas: React.FC = () => {
             <VistaDetalle
               filas={filtradas}
               editable={puede('bajas.actualizar')}
+              puedeSubirFotos={puede('bajas.registrar') || puede('bajas.actualizar')}
               onCambio={async (msg) => {
                 await cargar();
                 setAviso(msg);
@@ -1036,7 +1043,24 @@ const VistaMotivos: React.FC<{ filas: Baja[]; metrica: Metrica; tipos: TipoBaja[
 
 // ------------------------------------------------------------- detalle
 
-const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg: string) => Promise<void> }> = ({ filas, editable, onCambio }) => {
+const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; puedeSubirFotos: boolean; onCambio: (msg: string) => Promise<void> }> = ({
+  filas,
+  editable,
+  puedeSubirFotos,
+  onCambio,
+}) => {
+  // Fotos de soporte por reporte
+  const [soportes, setSoportes] = useState<Map<string, SoporteBaja[]>>(new Map());
+  const [verFotos, setVerFotos] = useState<Baja | null>(null);
+  const [miCorreo, setMiCorreo] = useState('');
+  const cargarSoportes = () =>
+    leerSoportes()
+      .then(setSoportes)
+      .catch(() => setSoportes(new Map()));
+  useEffect(() => {
+    cargarSoportes();
+    supabase.auth.getSession().then(({ data }) => setMiCorreo(data.session?.user.email ?? ''));
+  }, []);
   const [buscar, setBuscar] = useState('');
   const [mostrar, setMostrar] = useState(100);
   const [editNB, setEditNB] = useState<{ reporte: string; valor: string } | null>(null);
@@ -1275,6 +1299,20 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
                           <Pencil className="h-3 w-3" />
                         </button>
                       )}
+                      {(() => {
+                        const n = soportes.get(b.reporte_id)?.length ?? 0;
+                        if (!n && !puedeSubirFotos) return null;
+                        return (
+                          <button
+                            onClick={() => setVerFotos(b)}
+                            title={n ? `Ver ${n} foto(s) de soporte del reporte` : 'Agregar foto de soporte al reporte'}
+                            aria-label={n ? `Ver fotos de soporte (${n})` : 'Agregar foto de soporte'}
+                            className={`ml-0.5 rounded px-1.5 py-0.5 font-medium ${n ? 'bg-[#e3f2fd] text-[#0d47a1]' : 'text-text-secondary/70 hover:text-[#1976d2]'}`}
+                          >
+                            📷{n ? ` ${n}` : '+'}
+                          </button>
+                        );
+                      })()}
                     </span>
                   )}
                 </td>
@@ -1335,6 +1373,23 @@ const VistaDetalle: React.FC<{ filas: Baja[]; editable: boolean; onCambio: (msg:
         <button onClick={() => setMostrar((m) => m + 200)} className="mt-3 text-sm text-[#1976d2] underline">
           Ver más ({visibles.length - mostrar} restantes)
         </button>
+      )}
+      {verFotos && (
+        <VentanaSoportes
+          titulo={`${fechaCorta(verFotos.fecha)} · ${verFotos.sede} · ${filas.filter((x) => x.reporte_id === verFotos.reporte_id).length} producto(s) del reporte`}
+          soportes={soportes.get(verFotos.reporte_id) ?? []}
+          puedeSubir={puedeSubirFotos}
+          puedeBorrarTodo={editable}
+          miCorreo={miCorreo}
+          subir={(a) => subirSoportes(verFotos.reporte_id, a)}
+          borrar={borrarSoporte}
+          vacio="Este reporte todavía no tiene fotos de soporte."
+          onCambio={async (msg) => {
+            await cargarSoportes();
+            await onCambio(msg);
+          }}
+          onCerrar={() => setVerFotos(null)}
+        />
       )}
     </Seccion>
   );
