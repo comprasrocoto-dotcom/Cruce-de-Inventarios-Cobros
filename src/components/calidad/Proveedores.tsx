@@ -19,6 +19,9 @@ const traer = (refrescar = false) => {
   return cache;
 };
 
+/** El listado de proveedores (se lee una vez por sesión). */
+export const proveedoresGuardados = () => traer();
+
 const filtrar = (lista: Proveedor[], q: string) => {
   const palabras = normalizar(q.trim()).split(/\s+/).filter(Boolean);
   if (!palabras.length) return lista;

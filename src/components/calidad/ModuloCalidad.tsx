@@ -4,11 +4,13 @@
  * seguimiento hasta cerrarlo.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Building2, CheckCircle2, Download, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Building2, Camera, CheckCircle2, Download, FileDown, ListChecks, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
 import { ElegirFotos, VentanaSoportes } from '../FotosSoporte';
-import { BuscadorProveedor, ListaProveedores } from './Proveedores';
+import { BuscadorProveedor, ListaProveedores, proveedoresGuardados } from './Proveedores';
+import { MotivosCalidad } from './MotivosCalidad';
+import { descargarPdfAviso, proveedorDelAviso } from '../../lib/pdfAviso';
 import { supabase } from '../../lib/supabase';
 import {
   borrarAviso,
@@ -311,9 +313,23 @@ const ListaAvisos: React.FC<{
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [miCorreo, setMiCorreo] = useState('');
+  const [haciendoPdf, setHaciendoPdf] = useState<number | null>(null);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setMiCorreo(data.session?.user.email ?? ''));
   }, []);
+
+  const pdf = async (a: AvisoCalidad) => {
+    setHaciendoPdf(a.id);
+    setError(null);
+    try {
+      const lista = await proveedoresGuardados().catch(() => []);
+      await descargarPdfAviso(a, proveedorDelAviso(a, lista));
+    } catch (e) {
+      setError(`No se pudo crear el PDF: ${(e as Error).message}`);
+    } finally {
+      setHaciendoPdf(null);
+    }
+  };
 
   const sedes = useMemo(() => [...new Set(avisos.map((a) => a.sede))].sort(), [avisos]);
   const q = buscar.trim().toLowerCase();
@@ -407,7 +423,7 @@ const ListaAvisos: React.FC<{
                 <th className="px-2 py-2 text-right">Cantidad</th>
                 <th className="px-2 py-2">Motivo</th>
                 <th className="px-2 py-2">Notas</th>
-                <th className="px-2 py-2">Foto</th>
+                <th className="px-2 py-2">Foto / PDF</th>
                 <th className="py-2 pr-4 pl-2">Estado</th>
               </tr>
             </thead>
@@ -442,9 +458,17 @@ const ListaAvisos: React.FC<{
                     <button
                       onClick={() => setVerFotos(a.id)}
                       aria-label={a.fotos.length ? `Ver fotos (${a.fotos.length})` : 'Agregar foto'}
-                      className={`rounded px-2 py-1 text-[12px] font-medium whitespace-nowrap ${a.fotos.length ? 'bg-[#e0f2f1] text-[#004d40]' : 'bg-[#fff3e0] text-[#a84300]'}`}
+                      className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[12px] font-medium whitespace-nowrap ${a.fotos.length ? 'bg-[#e0f2f1] text-[#004d40]' : 'bg-[#fff3e0] text-[#a84300]'}`}
                     >
-                      📷 {a.fotos.length || 'Sin foto'}
+                      <Camera className="h-3.5 w-3.5" /> {a.fotos.length || 'Sin foto'}
+                    </button>
+                    <button
+                      onClick={() => pdf(a)}
+                      disabled={haciendoPdf !== null}
+                      title="Descargar el aviso en PDF para enviar al proveedor"
+                      className="mt-1.5 flex items-center gap-1 rounded border border-linea px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[#00796b] hover:bg-[#e0f2f1] disabled:opacity-50"
+                    >
+                      {haciendoPdf === a.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} PDF
                     </button>
                   </td>
                   <td className="py-2.5 pr-4 pl-2">
@@ -543,7 +567,7 @@ const ListaAvisos: React.FC<{
 
 export const ModuloCalidad: React.FC = () => {
   const puede = usePuede();
-  const [vista, setVista] = useState<'nuevo' | 'lista' | 'proveedores'>(puede('calidad.ver') ? 'lista' : 'nuevo');
+  const [vista, setVista] = useState<'nuevo' | 'lista' | 'proveedores' | 'motivos'>(puede('calidad.ver') ? 'lista' : 'nuevo');
   const [avisos, setAvisos] = useState<AvisoCalidad[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -588,6 +612,11 @@ export const ModuloCalidad: React.FC = () => {
             Ver avisos
           </button>
         )}
+        {puede('calidad.gestionar') && vista !== 'motivos' && (
+          <button onClick={() => setVista('motivos')} className="flex h-9 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30">
+            <ListChecks className="h-4 w-4" /> Motivos
+          </button>
+        )}
         {vista !== 'proveedores' && (
           <button onClick={() => setVista('proveedores')} className="flex h-9 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30">
             <Building2 className="h-4 w-4" /> Proveedores
@@ -609,6 +638,7 @@ export const ModuloCalidad: React.FC = () => {
       )}
 
       {vista === 'proveedores' && <ListaProveedores />}
+      {vista === 'motivos' && puede('calidad.gestionar') && <MotivosCalidad />}
       {vista === 'nuevo' && puede('calidad.registrar') && (
         <NuevoAvisoForm
           onGuardado={async (msg) => {
