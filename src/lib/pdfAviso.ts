@@ -166,8 +166,17 @@ export async function descargarPdfAviso(aviso: AvisoCalidad, proveedor?: Proveed
   pdf.setTextColor(0, 77, 64);
   pdf.text('Respuesta del proveedor', M, y);
   pdf.setDrawColor(180, 180, 180);
-  for (let i = 1; i <= 3; i++) pdf.line(M, y + i * 8, W - M, y + i * 8);
-  y += 34;
+  if (aviso.respuesta) {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    pdf.setTextColor(40, 40, 40);
+    const lineas = pdf.splitTextToSize(`${aviso.respuesta_fecha ? fechaLarga(aviso.respuesta_fecha) + ': ' : ''}${aviso.respuesta}`, W - 2 * M);
+    pdf.text(lineas, M, y + 7);
+    y += 7 + lineas.length * 5 + 12;
+  } else {
+    for (let i = 1; i <= 3; i++) pdf.line(M, y + i * 8, W - M, y + i * 8);
+    y += 34;
+  }
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
   pdf.setTextColor(90, 90, 90);

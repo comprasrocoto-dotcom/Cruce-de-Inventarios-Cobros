@@ -25,7 +25,13 @@ export interface AvisoCalidad {
   cerrado_en: string | null;
   creado_por: string;
   creado_en: string;
+  /** Fotos de evidencia del aviso. */
   fotos: FotoSoporte[];
+  /** Anexos de la respuesta del proveedor (PDF o fotos). */
+  anexos: FotoSoporte[];
+  respuesta: string;
+  respuesta_fecha: string | null;
+  respuesta_por: string;
 }
 
 export interface NuevoAviso {
@@ -48,7 +54,16 @@ const lanzar = (error: { message: string } | null) => {
 export async function leerAvisos(): Promise<AvisoCalidad[]> {
   const { data, error } = await supabase.rpc('cruce_calidad_lista');
   lanzar(error);
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+  return ((data ?? []) as Record<string, unknown>[]).map((r) => {
+    const archivos = ((r.fotos as Record<string, unknown>[]) ?? []).map((f) => ({
+      id: Number(f.id),
+      ruta: String(f.ruta),
+      nombre: String(f.nombre ?? ''),
+      subido_por: String(f.subido_por ?? ''),
+      subido_en: String(f.subido_en ?? ''),
+      tipo: String(f.tipo ?? 'EVIDENCIA'),
+    }));
+    return {
     id: Number(r.id),
     sede: String(r.sede ?? ''),
     fecha: String(r.fecha ?? ''),
@@ -66,14 +81,19 @@ export async function leerAvisos(): Promise<AvisoCalidad[]> {
     cerrado_en: (r.cerrado_en as string) ?? null,
     creado_por: String(r.creado_por ?? ''),
     creado_en: String(r.creado_en ?? ''),
-    fotos: ((r.fotos as Record<string, unknown>[]) ?? []).map((f) => ({
-      id: Number(f.id),
-      ruta: String(f.ruta),
-      nombre: String(f.nombre ?? ''),
-      subido_por: String(f.subido_por ?? ''),
-      subido_en: String(f.subido_en ?? ''),
-    })),
-  }));
+    fotos: archivos.filter((f) => f.tipo !== 'RESPUESTA'),
+    anexos: archivos.filter((f) => f.tipo === 'RESPUESTA'),
+    respuesta: String(r.respuesta ?? ''),
+    respuesta_fecha: (r.respuesta_fecha as string) ?? null,
+    respuesta_por: String(r.respuesta_por ?? ''),
+    };
+  });
+}
+
+/** Guarda el texto y la fecha de la respuesta del proveedor. */
+export async function guardarRespuestaAviso(id: number, texto: string, fecha: string | null) {
+  const { error } = await supabase.rpc('cruce_calidad_respuesta', { p_id: id, p_texto: texto, p_fecha: fecha || null });
+  lanzar(error);
 }
 
 export async function sedesParaCalidad(): Promise<string[]> {
@@ -130,11 +150,12 @@ export async function registrarAviso(a: NuevoAviso): Promise<number> {
   return Number(data);
 }
 
-export async function subirFotosAviso(aviso: number, archivos: File[]): Promise<number> {
+/** Sube fotos de evidencia o anexos de la respuesta del proveedor (tipo RESPUESTA). */
+export async function subirFotosAviso(aviso: number, archivos: File[], tipo: 'EVIDENCIA' | 'RESPUESTA' = 'EVIDENCIA'): Promise<number> {
   let n = 0;
   for (const a of archivos) {
     const ruta = await subirFoto(`calidad/${aviso}`, a);
-    const { error } = await supabase.rpc('cruce_calidad_foto_agregar', { p_aviso: aviso, p_ruta: ruta, p_nombre: a.name });
+    const { error } = await supabase.rpc('cruce_calidad_foto_agregar', { p_aviso: aviso, p_ruta: ruta, p_nombre: a.name, p_tipo: tipo });
     if (error) {
       await borrarFotos([ruta]);
       throw new Error(error.message);
@@ -157,7 +178,7 @@ export async function cambiarEstadoAviso(id: number, estado: 'ABIERTO' | 'CERRAD
 
 /** Borra el aviso con sus fotos (los archivos primero: después ya no se podría). */
 export async function borrarAviso(aviso: AvisoCalidad) {
-  await borrarFotos(aviso.fotos.map((f) => f.ruta));
+  await borrarFotos([...aviso.fotos, ...aviso.anexos].map((f) => f.ruta));
   const { error } = await supabase.rpc('cruce_calidad_borrar', { p_id: aviso.id });
   lanzar(error);
 }
