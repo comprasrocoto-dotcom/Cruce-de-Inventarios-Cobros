@@ -216,9 +216,20 @@ export const MANUAL: Capitulo[] = [
           'En Bajas, pestaña «Registrar baja», elige sede, fecha y encargado (sede y encargado se recuerdan).',
           'Elige si es 🥕 Insumo o 🍽️ Producto de venta: la búsqueda solo muestra ese tipo.',
           'Busca el producto, escribe la cantidad, el motivo y una nota si hace falta. Puedes agregar varias líneas.',
+          'Si quieres, toca «📷 Foto de soporte» para tomar o elegir fotos (se suben al guardar).',
           'Toca Guardar.',
         ],
         ojo: ['Si la unidad es UNIDADES y escribes 100 o más, sale un aviso: revisa que no sean gramos.'],
+      },
+      {
+        id: 'fotos-bajas',
+        titulo: 'Fotos de soporte',
+        permiso: 'Registrar bajas',
+        puntos: [
+          'En «Detalle», cada registro tiene un botón 📷: «📷 2» si el reporte tiene 2 fotos, «📷+» si no tiene.',
+          'Al tocarlo ves las fotos de todo el reporte, las amplías, agregas más o borras.',
+          'Solo borra quien subió la foto o un administrador. Las fotos son privadas: las ve quien tiene acceso a esa sede.',
+        ],
       },
       {
         id: 'analisis-bajas',
@@ -257,6 +268,48 @@ export const MANUAL: Capitulo[] = [
         puntos: [
           'Motivos: crear, renombrar, activar o desactivar.',
           'Listado de insumos y catálogo de productos de venta: se cargan con los Excel/CSV de HioPOS.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'calidad',
+    emoji: '🛡️',
+    titulo: 'Avisos de calidad',
+    color: '#00796b',
+    resumen: 'Reportar productos con problema de calidad (ítem, unidad, lote, fecha, motivo y foto) y cerrarlos cuando se resuelven.',
+    secciones: [
+      {
+        id: 'nuevo-aviso',
+        titulo: 'Registrar un aviso',
+        permiso: 'Registrar avisos',
+        pasos: [
+          'Entra a «Avisos de calidad» (escudo verde en el menú) y toca «Nuevo aviso».',
+          'Elige la sede y la fecha.',
+          'Busca el ítem por nombre o referencia. Si no aparece, toca «usar … como ítem» para escribirlo a mano.',
+          'Revisa la unidad de medida, escribe el lote (o SIN LOTE), la cantidad afectada si la sabes, y elige el motivo.',
+          'Agrega el proveedor y una nota si ayuda, y toma al menos una foto.',
+          'Toca «Guardar aviso». Queda con un número (N°) y en estado Abierto.',
+        ],
+        ojo: ['Los motivos son los mismos de Bajas: se administran en Bajas → Configuración.'],
+      },
+      {
+        id: 'lista-avisos',
+        titulo: 'Lista, filtros y Excel',
+        permiso: 'Ver avisos',
+        puntos: [
+          'Filtra por sede, estado (abiertos o cerrados), rango de fechas o busca por ítem, lote o proveedor.',
+          'El botón 📷 muestra las fotos del aviso; desde ahí también se agregan más.',
+          '«Excel» descarga los avisos que estás viendo.',
+        ],
+      },
+      {
+        id: 'cerrar-aviso',
+        titulo: 'Cerrar, reabrir o eliminar',
+        permiso: 'Cerrar y eliminar avisos',
+        pasos: [
+          'En la columna Estado toca «Cerrar», escribe cómo se resolvió (cambio del proveedor, nota crédito…) y confirma.',
+          '«Reabrir» lo vuelve a Abierto. La papelera elimina el aviso con sus fotos (pide confirmación).',
         ],
       },
     ],
