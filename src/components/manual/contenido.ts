@@ -288,7 +288,7 @@ export const MANUAL: Capitulo[] = [
           'Elige la sede y la fecha.',
           'Busca el ítem por nombre o referencia. Si no aparece, toca «usar … como ítem» para escribirlo a mano.',
           'Revisa la unidad de medida, escribe el lote (o SIN LOTE), la cantidad afectada si la sabes, y elige el motivo.',
-          'Agrega el proveedor y una nota si ayuda, y toma al menos una foto.',
+          'En Proveedor escribe parte del nombre, el NIT o el asesor y elígelo de la lista (si no está, puedes usar el texto que escribiste). Agrega una nota si ayuda y toma al menos una foto.',
           'Toca «Guardar aviso». Queda con un número (N°) y en estado Abierto.',
         ],
         ojo: ['Los motivos son los mismos de Bajas: se administran en Bajas → Configuración.'],
@@ -301,6 +301,15 @@ export const MANUAL: Capitulo[] = [
           'Filtra por sede, estado (abiertos o cerrados), rango de fechas o busca por ítem, lote o proveedor.',
           'El botón 📷 muestra las fotos del aviso; desde ahí también se agregan más.',
           '«Excel» descarga los avisos que estás viendo.',
+        ],
+      },
+      {
+        id: 'proveedores',
+        titulo: 'Listado de proveedores',
+        puntos: [
+          'Botón «Proveedores» arriba en Avisos de calidad: listado completo con buscador por nombre, NIT, asesor, teléfono, correo o marca.',
+          'Toca un teléfono o un correo para llamar o escribir.',
+          'Quien puede cerrar avisos ve «Actualizar desde Excel» para reemplazar el listado con el archivo de proveedores (mismas columnas).',
         ],
       },
       {
