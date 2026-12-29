@@ -4,10 +4,11 @@
  * seguimiento hasta cerrarlo.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, Download, Loader2, PlusCircle, RefreshCw, RotateCcw, Save, Search, ShieldAlert, Trash2, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { usePuede } from '../AuthGate';
 import { ElegirFotos, VentanaSoportes } from '../FotosSoporte';
+import { BuscadorProveedor, ListaProveedores } from './Proveedores';
 import { supabase } from '../../lib/supabase';
 import {
   borrarAviso,
@@ -264,10 +265,10 @@ const NuevoAvisoForm: React.FC<{ onGuardado: (msg: string) => Promise<void> }> =
               ))}
             </select>
           </Campo>
-          <Campo texto="Proveedor" ayuda="Opcional.">
-            <input value={proveedor} onChange={(e) => setProveedor(e.target.value)} placeholder="Quién lo entregó" className={entrada} />
+          <Campo texto="Proveedor" ayuda="Opcional. Busca por nombre, NIT o asesor." className="sm:col-span-2">
+            <BuscadorProveedor valor={proveedor} onCambio={setProveedor} disabled={guardando} />
           </Campo>
-          <Campo texto="Notas (qué pasó)" className="sm:col-span-2 lg:col-span-3">
+          <Campo texto="Notas (qué pasó)" className="sm:col-span-2">
             <input value={notas} onChange={(e) => setNotas(e.target.value)} placeholder="Ej.: llegó con mal olor, empaque inflado, vencido el…" className={entrada} />
           </Campo>
         </div>
@@ -542,7 +543,7 @@ const ListaAvisos: React.FC<{
 
 export const ModuloCalidad: React.FC = () => {
   const puede = usePuede();
-  const [vista, setVista] = useState<'nuevo' | 'lista'>(puede('calidad.ver') ? 'lista' : 'nuevo');
+  const [vista, setVista] = useState<'nuevo' | 'lista' | 'proveedores'>(puede('calidad.ver') ? 'lista' : 'nuevo');
   const [avisos, setAvisos] = useState<AvisoCalidad[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -587,6 +588,11 @@ export const ModuloCalidad: React.FC = () => {
             Ver avisos
           </button>
         )}
+        {vista !== 'proveedores' && (
+          <button onClick={() => setVista('proveedores')} className="flex h-9 items-center gap-2 rounded-full bg-white/15 px-4 text-sm font-medium hover:bg-white/30">
+            <Building2 className="h-4 w-4" /> Proveedores
+          </button>
+        )}
         <button onClick={cargar} title="Volver a cargar" aria-label="Volver a cargar" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/30">
           <RefreshCw className={`h-4 w-4 ${cargando ? 'animate-spin' : ''}`} />
         </button>
@@ -602,6 +608,7 @@ export const ModuloCalidad: React.FC = () => {
         </p>
       )}
 
+      {vista === 'proveedores' && <ListaProveedores />}
       {vista === 'nuevo' && puede('calidad.registrar') && (
         <NuevoAvisoForm
           onGuardado={async (msg) => {
