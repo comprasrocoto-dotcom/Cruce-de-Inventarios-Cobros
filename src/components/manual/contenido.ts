@@ -291,7 +291,7 @@ export const MANUAL: Capitulo[] = [
           'En Proveedor escribe parte del nombre, el NIT o el asesor y elígelo de la lista (si no está, puedes usar el texto que escribiste). Agrega una nota si ayuda y toma al menos una foto.',
           'Toca «Guardar aviso». Queda con un número (N°) y en estado Abierto.',
         ],
-        ojo: ['Los motivos son los mismos de Bajas: se administran en Bajas → Configuración.'],
+        ojo: ['Los motivos son propios de Avisos de calidad (vencido, mal estado, plagas, empaque dañado…). Quien puede cerrar avisos los administra con el botón «Motivos».'],
       },
       {
         id: 'lista-avisos',
@@ -301,6 +301,7 @@ export const MANUAL: Capitulo[] = [
           'Filtra por sede, estado (abiertos o cerrados), rango de fechas o busca por ítem, lote o proveedor.',
           'El botón 📷 muestra las fotos del aviso; desde ahí también se agregan más.',
           '«Excel» descarga los avisos que estás viendo.',
+          'El botón «PDF» de cada aviso descarga un documento para enviar al proveedor: datos del producto, lote, motivo, descripción, fotos y un espacio para su respuesta y firma. Si el proveedor está en el listado, incluye su NIT y contacto.',
         ],
       },
       {
