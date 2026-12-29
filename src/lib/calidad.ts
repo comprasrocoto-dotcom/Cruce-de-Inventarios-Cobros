@@ -88,11 +88,28 @@ export async function buscarItemsCalidad(q: string, sede: string): Promise<{ cod
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({ codigo: String(r.codigo ?? ''), nombre: String(r.nombre ?? ''), unidad: String(r.unidad ?? '') }));
 }
 
-/** Motivos activos (los mismos de Bajas). */
-export async function motivosCalidad(): Promise<string[]> {
-  const { data, error } = await supabase.rpc('cruce_bajas_motivos_lista');
+export interface MotivoCalidad {
+  nombre: string;
+  activo: boolean;
+  usos: number;
+}
+
+/** Todos los motivos de Avisos de calidad (propios, no los de Bajas). */
+export async function leerMotivosCalidad(): Promise<MotivoCalidad[]> {
+  const { data, error } = await supabase.rpc('cruce_calidad_motivos_lista');
   lanzar(error);
-  return ((data ?? []) as { nombre: string; activo: boolean }[]).filter((m) => m.activo).map((m) => m.nombre);
+  return ((data ?? []) as Record<string, unknown>[]).map((m) => ({ nombre: String(m.nombre), activo: m.activo === true, usos: Number(m.usos ?? 0) }));
+}
+
+/** Motivos activos, para elegir al registrar. */
+export async function motivosCalidad(): Promise<string[]> {
+  return (await leerMotivosCalidad()).filter((m) => m.activo).map((m) => m.nombre);
+}
+
+/** Crea, renombra (anterior) o activa/desactiva un motivo. */
+export async function guardarMotivoCalidad(nombre: string, activo: boolean, anterior?: string) {
+  const { error } = await supabase.rpc('cruce_calidad_motivo_guardar', { p_nombre: nombre, p_activo: activo, p_anterior: anterior ?? null });
+  lanzar(error);
 }
 
 /** Guarda el aviso y devuelve su número. */
