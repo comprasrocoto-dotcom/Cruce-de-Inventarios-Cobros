@@ -55,6 +55,7 @@ import {
   ClipboardList,
   Trash2,
   BookOpen,
+  ShieldAlert,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { HistoricalTraceability } from './components/HistoricalTraceability';
@@ -67,6 +68,7 @@ import { ResumenConfiabilidad } from './components/ResumenConfiabilidad';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
 import { ManualUso } from './components/manual/ManualUso';
 import { ModuloBajas } from './components/bajas/ModuloBajas';
+import { ModuloCalidad } from './components/calidad/ModuloCalidad';
 import { usePuede, useRol } from './components/AuthGate';
 import { supabase } from './lib/supabase';
 
@@ -228,7 +230,7 @@ export default function App() {
   }, [pestanas.map((p) => p.tab).join(), activeTab]);
   const [verUsuarios, setVerUsuarios] = useState(false);
   // Módulo activo: el Cruce (informes) o Inventarios (conteo por sede).
-  const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas' | 'manual'>('cruce');
+  const [modulo, setModulo] = useState<'cruce' | 'inventarios' | 'bajas' | 'calidad' | 'manual'>('cruce');
   const [filters, setFilters] = useState<GlobalFilters>({
     sedes: [],
     ccs: [],
@@ -955,6 +957,22 @@ export default function App() {
               </span>
             </button>
             )}
+            {/* Avisos de calidad (según permisos) */}
+            {(puede('calidad.ver') || puede('calidad.registrar')) && (
+            <button
+              onClick={() => setModulo('calidad')}
+              aria-label="Avisos de calidad"
+              aria-current={modulo === 'calidad' ? 'page' : undefined}
+              className={`group relative mt-2 flex h-10 w-10 items-center justify-center rounded-sm transition-colors ${
+                modulo === 'calidad' ? 'bg-[#00796b] text-white' : 'text-white/85 hover:bg-carbon hover:text-white'
+              }`}
+            >
+              <ShieldAlert className="h-[22px] w-[22px]" strokeWidth={1.7} />
+              <span className="pointer-events-none fixed left-[60px] z-50 hidden rounded-sm bg-carbon px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover:block group-focus-visible:block">
+                Avisos de calidad (lote y foto)
+              </span>
+            </button>
+            )}
             {/* Manual de uso (para todos) */}
             <button
               onClick={() => setModulo('manual')}
@@ -993,6 +1011,8 @@ export default function App() {
             <span className="flex h-full items-center bg-[#ef6c00] px-6 text-[15px] font-medium whitespace-nowrap">Inventarios</span>
           ) : modulo === 'bajas' ? (
             <span className="flex h-full items-center bg-[#c62828] px-6 text-[15px] font-medium whitespace-nowrap">Bajas</span>
+          ) : modulo === 'calidad' ? (
+            <span className="flex h-full items-center bg-[#00796b] px-6 text-[15px] font-medium whitespace-nowrap">Avisos de calidad</span>
           ) : modulo === 'manual' ? (
             <span className="flex h-full items-center bg-[#455a64] px-6 text-[15px] font-medium whitespace-nowrap">Manual de uso</span>
           ) : (
@@ -1032,6 +1052,7 @@ export default function App() {
           <div className="mx-auto max-w-[1440px]">
             {modulo === 'inventarios' && <ModuloInventarios />}
             {modulo === 'bajas' && <ModuloBajas />}
+            {modulo === 'calidad' && <ModuloCalidad />}
             {modulo === 'manual' && <ManualUso />}
             {/* Carga de datos: panel completo sin datos; desplegable al pulsar "Subir inventario". */}
             <div className={`relative ${articles.length > 0 ? 'flex justify-end' : 'mb-6'} ${modulo !== 'cruce' ? 'hidden' : ''}`}>

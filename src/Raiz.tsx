@@ -3,7 +3,7 @@
  * Inventarios de sus sedes; los demás ven el Cruce completo.
  */
 import React, { useState } from 'react';
-import { BookOpen, ClipboardList, Trash2 } from 'lucide-react';
+import { BookOpen, ClipboardList, ShieldAlert, Trash2 } from 'lucide-react';
 import App from './App';
 import { usePuede } from './components/AuthGate';
 import { supabase } from './lib/supabase';
@@ -11,6 +11,7 @@ import { Logo } from './components/Logo';
 import { ModuloInventarios } from './components/inventarios/ModuloInventarios';
 import { ModuloBajas } from './components/bajas/ModuloBajas';
 import { ManualUso } from './components/manual/ManualUso';
+import { ModuloCalidad } from './components/calidad/ModuloCalidad';
 
 /** Vista reducida para quien no ve el Cruce: solo Inventarios y/o Bajas, según sus permisos. */
 const AppSede: React.FC = () => {
@@ -18,6 +19,7 @@ const AppSede: React.FC = () => {
   const modulos = [
     puede('inv.ver') && { id: 'inv', texto: 'Inventarios', color: '#ef6c00', Icono: ClipboardList },
     (puede('bajas.ver') || puede('bajas.registrar')) && { id: 'bajas', texto: 'Bajas', color: '#c62828', Icono: Trash2 },
+    (puede('calidad.ver') || puede('calidad.registrar')) && { id: 'calidad', texto: 'Avisos de calidad', color: '#00796b', Icono: ShieldAlert },
     { id: 'manual', texto: 'Manual de uso', color: '#455a64', Icono: BookOpen },
   ].filter(Boolean) as { id: string; texto: string; color: string; Icono: React.ElementType }[];
   const [activo, setActivo] = useState(modulos[0]?.id);
@@ -48,7 +50,7 @@ const AppSede: React.FC = () => {
         )}
       </header>
       <main className="ml-14 min-w-0 px-4 pt-[60px] pb-8 lg:px-8">
-        <div className="mx-auto max-w-[1440px]">{actual?.id === 'bajas' ? <ModuloBajas /> : actual?.id === 'manual' ? <ManualUso /> : <ModuloInventarios />}</div>
+        <div className="mx-auto max-w-[1440px]">{actual?.id === 'bajas' ? <ModuloBajas /> : actual?.id === 'calidad' ? <ModuloCalidad /> : actual?.id === 'manual' ? <ManualUso /> : <ModuloInventarios />}</div>
       </main>
     </div>
   );
@@ -58,7 +60,7 @@ const AppSede: React.FC = () => {
 export const Raiz: React.FC = () => {
   const puede = usePuede();
   if (puede('cruce.ver')) return <App />;
-  if (puede('inv.ver') || puede('bajas.ver') || puede('bajas.registrar')) return <AppSede />;
+  if (puede('inv.ver') || puede('bajas.ver') || puede('bajas.registrar') || puede('calidad.ver') || puede('calidad.registrar')) return <AppSede />;
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f7f8fa] px-4">
       <div className="w-full max-w-sm space-y-3 rounded border border-linea bg-white p-6 text-sm text-text-secondary">
