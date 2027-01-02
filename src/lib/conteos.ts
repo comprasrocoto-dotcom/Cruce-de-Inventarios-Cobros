@@ -59,6 +59,8 @@ export interface ItemConteo {
   agregado: boolean;
   /** Código de barras en HioPOS (lo guarda el bot); si no hay, se usa la referencia. */
   barras?: string | null;
+  /** Material de empaque / aseo: se cuenta pero no tiene diferencias ni ajuste en HioPOS. */
+  solo_conteo?: boolean;
 }
 
 export interface RegistroConteo {
@@ -413,7 +415,8 @@ export async function descargarCsvPos(id: number, nombreArchivo: string) {
   }
   const lineas = [
     'Codigo de barras;Contado',
-    ...conCodigo.map((i) => `${i.barras || barras.get(i.codigo!.toUpperCase()) || i.codigo};${n(suma.get(i.id) ?? 0)}`),
+    // Las de solo conteo van con su mismo teórico: así HioPOS no registra ajuste.
+    ...conCodigo.map((i) => `${i.barras || barras.get(i.codigo!.toUpperCase()) || i.codigo};${n(i.solo_conteo ? d.teorico.get(i.id) ?? 0 : suma.get(i.id) ?? 0)}`),
   ];
   const url = URL.createObjectURL(new Blob(['\uFEFF' + lineas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
