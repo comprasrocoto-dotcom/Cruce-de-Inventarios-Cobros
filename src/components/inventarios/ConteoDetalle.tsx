@@ -192,6 +192,11 @@ const FilaConteo: React.FC<{
             <span className="block text-sm font-medium text-text-main">
               {item.articulo}
               {item.agregado && <span className="ml-1.5 rounded-full bg-[#fff3e0] px-1.5 py-0.5 text-[10px] text-[#a84300]">agregado</span>}
+              {item.solo_conteo && (
+                <span className="ml-1.5 rounded-full bg-[#eceff1] px-1.5 py-0.5 text-[10px] text-[#455a64]" title="Material de empaque o aseo: se cuenta, pero no genera diferencias ni ajuste en HioPOS">
+                  solo conteo
+                </span>
+              )}
             </span>
             <span className="block text-[11px] text-text-secondary md:hidden">
               {[familiaDe(item), item.codigo, item.subarticulo].filter(Boolean).join(' · ')}
@@ -204,7 +209,7 @@ const FilaConteo: React.FC<{
           <span className={`block text-sm font-bold tabular-nums ${contado === undefined ? 'text-text-muted' : 'text-tinta-2'}`}>
             {contado === undefined ? '—' : fmt(contado)}
           </span>
-          {teorico !== undefined && <span className="block tabular-nums">Teórico {fmt(teorico)}</span>}
+          {teorico !== undefined && !item.solo_conteo && <span className="block tabular-nums">Teórico {fmt(teorico)}</span>}
           {registros.length > 0 && (
             <button onClick={() => setAbierto(!abierto)} className="text-[11px] text-marca hover:underline">
               {abierto ? 'Ocultar' : registros.length > 1 ? `Ver / corregir (${registros.length})` : 'Ver / corregir'}
@@ -414,7 +419,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
 
   // ----- Evaluación por artículo (en vivo mientras se cuenta; completa al cerrar) -----
   const evaluadas = items
-    .filter(() => !abierto)
+    .filter((i) => !abierto && !i.solo_conteo)
     .map((i) => {
       const teo = d.teorico.get(i.id) ?? 0;
       const fis = contado.get(i.id) ?? 0;
@@ -474,10 +479,10 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
         Unidad: i.subarticulo ?? '',
         Subfamilia: i.subfamilia ?? '',
         'Centro de costo': i.centro_costos ?? '',
-        ...(d.teorico.size ? { Teórico: d.teorico.get(i.id) ?? 0 } : {}),
+        ...(d.teorico.size ? { Teórico: i.solo_conteo ? '' : d.teorico.get(i.id) ?? 0 } : {}),
         Contado: contado.get(i.id) ?? 0,
         ...(d.teorico.size
-          ? { Semáforo: e ? ETIQUETA_ARTICULO[luzArticulo(e.fuera)] : '', Diferencia: e?.dif ?? 0, Margen: e?.margen ?? 0, 'Fuera del margen': e?.fuera ?? 0, 'Costo fuera del margen': Math.round(e?.valorFuera ?? 0) }
+          ? { Semáforo: i.solo_conteo ? 'Solo conteo' : e ? ETIQUETA_ARTICULO[luzArticulo(e.fuera)] : '', Diferencia: e?.dif ?? 0, Margen: e?.margen ?? 0, 'Fuera del margen': e?.fuera ?? 0, 'Costo fuera del margen': Math.round(e?.valorFuera ?? 0) }
           : {}),
       };
     });
