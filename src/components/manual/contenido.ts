@@ -150,7 +150,10 @@ export const MANUAL: Capitulo[] = [
           'Puedes corregir o borrar un conteo propio desde el historial del producto.',
           'El semáforo aparece apenas se cuenta cada producto: verde cuadra, amarillo/rojo tiene diferencia.',
         ],
-        puntos: ['En la lista de inventarios ves el avance (referencias contadas) y el «Total contado» (la suma de todas las cantidades, como el total de HioPOS).'],
+        puntos: [
+          'En la lista de inventarios ves el avance (referencias contadas) y el «Total contado» (la suma de todas las cantidades, como el total de HioPOS).',
+          'Los materiales de empaque y aseo salen con la etiqueta «solo conteo» en todos los inventarios completos: se cuentan, pero no tienen semáforo ni diferencias, y a HioPOS se envía su mismo stock (no generan ajuste).',
+        ],
       },
       {
         id: 'calculadora',
