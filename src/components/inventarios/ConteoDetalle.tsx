@@ -45,9 +45,13 @@ const pesos = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).to
 const hora = (s: string) => new Date(s).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const num = (s: string) => Number(String(s).replace(',', '.'));
 
-/** Columnas de la tabla de conteo: Familia · Referencia · Producto · Unidad · Semáforo · Contado · Contar. */
+/**
+ * Columnas de la tabla de conteo: Familia · Referencia · Producto · Unidad · Semáforo · Contado · Contar.
+ * Se acomoda al ancho de la pantalla: en pantallas angostas va en dos renglones; desde 1024 px en columnas
+ * (la familia se muestra bajo el producto) y desde 1280 px con la columna Familia.
+ */
 const COLS =
-  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 md:grid-cols-[130px_80px_minmax(0,1fr)_92px_116px_110px_250px]';
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 lg:grid-cols-[76px_minmax(0,1fr)_84px_104px_104px_236px] xl:grid-cols-[120px_80px_minmax(0,1fr)_92px_116px_110px_236px]';
 const familiaDe = (i: ItemConteo) => i.subfamilia || i.familia || 'Sin familia';
 
 /** Una cantidad guardada: se puede corregir (si hubo error al digitar) o quitar. */
@@ -178,10 +182,10 @@ const FilaConteo: React.FC<{
       style={luz ? { boxShadow: `inset 4px 0 0 ${luz === 'verde' ? '#2e7d32' : luz === 'amarillo' ? '#f9a825' : '#d32f2f'}` } : undefined}
     >
       <div className={COLS}>
-        <span className="hidden truncate text-xs text-text-secondary md:block" title={familiaDe(item)}>
+        <span className="hidden truncate text-xs text-text-secondary xl:block" title={familiaDe(item)}>
           {familiaDe(item)}
         </span>
-        <span className="hidden text-xs tabular-nums text-text-secondary md:block">{item.codigo ?? '—'}</span>
+        <span className="hidden break-all text-xs tabular-nums text-text-secondary lg:block">{item.codigo ?? '—'}</span>
         <button onClick={() => setAbierto(!abierto)} className="flex min-w-0 items-start gap-1.5 text-left" aria-expanded={abierto}>
           {registros.length ? (
             abierto ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" />
@@ -189,22 +193,23 @@ const FilaConteo: React.FC<{
             <span className="w-4 shrink-0" />
           )}
           <span className="min-w-0">
-            <span className="block text-sm font-medium text-text-main">
+            <span className="block break-words text-sm font-medium text-text-main">
               {item.articulo}
-              {item.agregado && <span className="ml-1.5 rounded-full bg-[#fff3e0] px-1.5 py-0.5 text-[10px] text-[#a84300]">agregado</span>}
+              {item.agregado && <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#fff3e0] px-1.5 py-0.5 text-[10px] text-[#a84300]">agregado</span>}
               {item.solo_conteo && (
-                <span className="ml-1.5 rounded-full bg-[#eceff1] px-1.5 py-0.5 text-[10px] text-[#455a64]" title="Material de empaque o aseo: se cuenta, pero no genera diferencias ni ajuste en HioPOS">
+                <span className="ml-1.5 whitespace-nowrap rounded-full bg-[#eceff1] px-1.5 py-0.5 text-[10px] text-[#455a64]" title="Material de empaque o aseo: se cuenta, pero no genera diferencias ni ajuste en HioPOS">
                   solo conteo
                 </span>
               )}
             </span>
-            <span className="block text-[11px] text-text-secondary md:hidden">
+            <span className="block text-[11px] text-text-secondary lg:hidden">
               {[familiaDe(item), item.codigo, item.subarticulo].filter(Boolean).join(' · ')}
             </span>
+            <span className="hidden text-[11px] text-text-secondary lg:block xl:hidden">{familiaDe(item)}</span>
           </span>
         </button>
-        <span className="hidden text-xs text-text-secondary md:block">{item.subarticulo ?? '—'}</span>
-        <span className="justify-self-start">{luz ? <Semaforo luz={luz} etiqueta={ETIQUETA_ARTICULO[luz]} /> : <span className="hidden text-xs text-text-muted md:inline">—</span>}</span>
+        <span className="hidden break-words text-xs text-text-secondary lg:block">{item.subarticulo ?? '—'}</span>
+        <span className="justify-self-start">{luz ? <Semaforo luz={luz} etiqueta={ETIQUETA_ARTICULO[luz]} /> : <span className="hidden text-xs text-text-muted lg:inline">—</span>}</span>
         <span className="text-right text-[11px] text-text-secondary">
           <span className={`block text-sm font-bold tabular-nums ${contado === undefined ? 'text-text-muted' : 'text-tinta-2'}`}>
             {contado === undefined ? '—' : fmt(contado)}
@@ -217,7 +222,7 @@ const FilaConteo: React.FC<{
           )}
         </span>
         {puedeContar ? (
-          <div className="col-span-full flex items-center justify-end gap-1.5 md:col-span-1">
+          <div className="col-span-full flex items-center justify-end gap-1.5 lg:col-span-1">
             <input
               inputMode="decimal"
               value={valor}
@@ -251,11 +256,11 @@ const FilaConteo: React.FC<{
                 <Calculator className="h-4 w-4" />
               </button>
             ) : (
-              <span className="hidden w-[38px] md:block" />
+              <span className="hidden w-[38px] lg:block" />
             )}
           </div>
         ) : (
-          <span className="hidden md:block" />
+          <span className="hidden lg:block" />
         )}
       </div>
       {error && <p className="mt-1 pl-6 text-xs text-[#d32f2f]">{error}</p>}
@@ -785,8 +790,8 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
             </div>
           )}
           {!puedeContar && <p className="border-b border-linea bg-fondo px-3 py-2 text-xs text-text-secondary">Tu rol es de consulta: puedes ver el avance pero no contar.</p>}
-          <div className={`${COLS} hidden border-b border-linea bg-fondo px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-text-secondary md:grid`}>
-            <span>Familia</span>
+          <div className={`${COLS} hidden border-b border-linea bg-fondo px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-text-secondary lg:grid`}>
+            <span className="hidden xl:block">Familia</span>
             <span>Referencia</span>
             <span className="pl-5">Producto</span>
             <span>Unidad</span>
@@ -825,7 +830,7 @@ export const ConteoDetalle: React.FC<{ id: number; onVolver: () => void }> = ({ 
 
       {/* Barra de cierre */}
       {abierto && puedeContar && (
-        <div className="fixed right-0 bottom-0 left-14 z-30 border-t border-linea bg-white/95 px-4 pt-3 pb-14 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur sm:pr-72 sm:pb-3 lg:pl-8">
+        <div className="fixed right-0 bottom-0 left-14 z-30 border-t border-linea bg-white/95 px-4 pt-3 pb-14 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur sm:pr-[400px] sm:pb-3 lg:pl-8">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
             {confirmarCierre ? (
               <>
